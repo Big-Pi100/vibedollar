@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (57 个 — 按职责分组):
+工具面 (58 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -28,11 +28,14 @@
   目录面 1:     vibe_sub_search (全量目录按名称/简介检索 + 分页 — 体量以回执 total 为准; 2026-09-11 C1)
   账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
                 vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
-  社区画像 3:   **vibe_commenter_profile** (某人在哪些社区活跃: 我们库 + 档案两面 + 常驻/路过判定) /
+  社区画像 4:   **vibe_commenter_profile** (某人在哪些社区活跃: 我们库 + 档案两面 + 常驻/路过判定) /
                  **vibe_top_commenters** (社区头部评论者 = 该 sub 被赞最多的作者 + 代表作;
                  Reddit 的「前 1% 评论者」徽章拿不到 —— 那是 achievement, 不在评论字段里) /
                  **vibe_sub_top_posts** (某 sub 的热帖榜: 按库里记录的 Reddit 赞数/评论数/时间排;
-                 赞数由后台**有限次刷新** (14 天/4 次) — 2026-10-18 客户实测缺口)
+                 赞数由后台**有限次刷新** (14 天/4 次); **取多少由调用方决定** —— limit 直接生效 +
+                 offset 翻页, 可选 include_body 带正文 — 2026-10-18 客户实测缺口) /
+                 **vibe_post_body** (单条帖正文按 post_id 精确取 —— 榜上选中的帖回头补读;
+                 `vibe_sub_corpus` 的 cursor 是开区间, 撞不到指定帖 — 2026-10-18)
   账号养号 6:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
                   **vibe_warmup_subs** (养号社区清单: 梗图/猫狗/问答等无门槛高互动社区,
                   带我们实测的评论/发帖移除率; **与需求线索池独立**, 2026-09-23 owner) /
@@ -74,6 +77,9 @@
    2026-09-24 +vibe_warmup_status → 52; +vibe_perf (服务性能打点/准入隔离, §3.43) → 53; +vibe_app_bootstrap (首屏聚合读, §3.44) → 54; +vibe_bundle (只读批量读, §3.44) → 55; +vibe_delivery (交付物 JSON/CSV 唯一真源, §3.45) → 56 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
    2026-10-18 +vibe_sub_top_posts → 57 (某 sub 热帖榜: 赞数本来就在 post_store.score, 缺的是
                     "按 sub 排榜"的读面; 同日方案 B: 热度刷新腿回写 score — 14 天/4 次);
+   2026-10-18 +vibe_post_body → 58 (单条正文按 id 精确取; corpus 的 cursor 是开区间撞不到指定帖);
+                    同日 vibe_sub_top_posts 加 include_body / offset, limit 上限 100 → 1000
+                    (owner: **服务端只排序, 取多少由用户决定**);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -6613,6 +6619,9 @@ def vibe_sub_top_posts(
     window_days: int = 90,
     limit: int = 20,
     sort: str = "score",
+    offset: int = 0,
+    include_body: bool = False,
+    body_max_chars: int = 4000,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """**某社区的「热帖榜」** —— 按我们库里的 Reddit 赞数（或评论数/时间）排它的帖子。
@@ -6621,35 +6630,88 @@ def vibe_sub_top_posts(
     (`post_store.score` ← ArcticShift)，缺的是"按 sub 排榜"的读面 —— 之前只有养号用的
     `vibe_warmup_threads`（按**评论数**排、且**被养号订阅门控**，订阅 cancelled 就返回空）。
 
+    **职责边界 (2026-10-18 owner 定调)**: 服务端**只排序、只返回**；**读多少条由你决定** ——
+    `limit` 给多少返回多少（上限 1000 只是防一次拉爆内存的安全阀），要更深用 `offset` 翻页，
+    `total_in_window` / `has_more` 告诉你窗口里到底有多少。服务端不替你截取"前 N 条"。
+
     参数:
-      sub          社区名（不带 r/）
-      window_days  只看最近 N 天（默认 90；**0 = 不限时间**，看老库全量）
-      limit        返回条数（默认 20，上限 100）
-      sort         `score`（赞数，默认）/ `comments`（评论数）/ `new`（时间倒序）
+      sub            社区名（不带 r/）
+      window_days    只看最近 N 天（默认 90；**0 = 不限时间**，看老库全量）
+      limit          返回条数（默认 20；上限 1000，超了回显 limit_applied / limit_clamped）
+      sort           `score`（赞数，默认）/ `comments`（评论数）/ `new`（时间倒序）
+      offset         跳过前 M 条（深翻页用；与 limit 组合读全榜）
+      include_body   是否带正文（默认 false；**免费**，与 `vibe_sub_corpus` 一致）
+      body_max_chars 单条正文截断上限（默认 4000，上限 20000）
 
     返回: `items[]`（post_id / title / author / url / score / comments /
-    created_utc / age_h / seen_at）+ `corpus_posts`（该 sub 在库里的帖数，榜的"底"有多厚）
-    + `undated_posts`（老数据无时间戳的行数）。
+    created_utc / age_h / seen_at / heat_age_h；`include_body=true` 时再加
+    `body`(null=无正文) / `body_len` / `body_truncated` / `body_status`
+    ∈ ok|removed|deleted|link_only|missing）+ `total_in_window`（窗口内总量）/
+    `corpus_posts`（该 sub 全库帖数）/ `has_more` / `offset`。
 
     ⚠️ **口径（务必转述给用户）**: `score` / `comments` 取自 Reddit 档案。**近期帖会被后台
     有限次刷新**（14 天内最多 4 次，见 `heat_age_h`：null = 仍是首次入库快照），老帖不再刷新。
     因此它是 **"历史热度"**，不是实时热榜；也**不是**系统相关度分（那个在 `vibe_leads` 的
     `score`；`heat_score` 才是这里的赞数）。
+    ⚠️ `window_days < 90` 时新帖赞数还没涨起来（首次抓取即冻结）→ 榜首会偏低；
+    想看社区天花板用 90 / 0。
 
-    用途: ①判断某个社区值不值得投入（榜上帖子多少赞）②挑"有流量"的帖去回
-    （配合 `vibe_outreach_advice`）③学这个社区什么话题被认可（配合 `vibe_top_commenters`）。
+    用途: ①判断某个社区值不值得投入 ②按热度选题（`include_body=true` 一次拿到正文）
+    ③学这个社区什么话题被认可（配合 `vibe_top_commenters`）。
     边界: 只给公开事实，不判断该不该联系、不代发。
     """
     _require_auth_read(headers)
     _ensure_schema()
     from vibedollar_v2.pipeline import post_store as _ps
-    d = _ps.top_posts(norm_sub(sub), window_days=window_days, limit=limit, sort=sort)
+    d = _ps.top_posts(norm_sub(sub), window_days=window_days, limit=limit, sort=sort,
+                      offset=offset, include_body=bool(include_body),
+                      body_max_chars=body_max_chars)
     if d.get("error"):
         return _err(d["error"], "pass the subreddit name without r/, "
                                "sort=score|comments|new, window_days=0 for all time")
     if not d.get("items"):
         d["hint"] = ("这个 sub 在库里没有该时间窗内的帖 —— 先用 vibe_sub_list_update "
                      "把它加进清单让服务端取货, 或把 window_days 调大 / 设 0")
+    return {"ok": True, "data": d}
+
+
+@mcp.tool()
+def vibe_post_body(
+    post_id: str,
+    sub: str = "",
+    max_chars: int = 8000,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**单条帖的正文** —— 按 `post_id` 精确取（2026-10-18，客户需求）。
+
+    为什么需要它：`vibe_sub_top_posts(include_body=true)` 解决"拉榜时就地读几条"，但
+    分页拉榜后想**回头补读某一条**时，`vibe_sub_corpus` 帮不上忙 —— 它的 cursor 是
+    `(created_utc, post_id)` 的**开区间**，语义是"从这一页之后继续翻"，不是"定位到某条"。
+    拿时间戳去撞目标帖是概率性的，写不进自动化流程。本工具按 id 直取。
+
+    参数:
+      post_id    帖子 id（`t3_` 前缀会自动去掉；也能接受含 /comments/<id>/ 的 URL）
+      sub        可选：传了就校验这条帖确实属于该社区（防 id 用错社区）
+      max_chars  截断上限（默认 8000，上限 20000）
+
+    返回: post_id / sub / title / author（已清洗 `Score: N` 污染）/ url / score / comments /
+    created_utc / age_h / `body`（**null = 没有正文**）/ body_len / body_truncated /
+    body_status ∈ ok|removed|deleted|link_only|missing。
+
+    免费（纯读桶），与 `vibe_sub_corpus` / `vibe_sub_top_posts` 同口径。
+    """
+    _require_auth_read(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import post_store as _ps
+    pid = str(post_id or "").strip()
+    if pid.startswith("t3_"):
+        pid = pid[3:]
+    if "/comments/" in pid:
+        pid = pid.split("/comments/")[1].split("/")[0]
+    d = _ps.post_body(pid, sub=norm_sub(sub) if sub else "", max_chars=max_chars)
+    if d.get("error"):
+        return _err(d["error"], "pass a reddit post_id (e.g. 1urv4mu), "
+                               "or call vibe_sub_top_posts to get post_id first")
     return {"ok": True, "data": d}
 
 

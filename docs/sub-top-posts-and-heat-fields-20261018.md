@@ -163,4 +163,83 @@ PG 侧的 `%s` 占位符与 `COALESCE` / `LIMIT` 与仓内既有查询同款。�
 **回滚**：`cp -a /opt/vibedollar/backup/deploy-20261018-1810/vibedollar_v2/... ` 覆盖回去，
 `rm` 掉 `pipeline/heat_refresh.py`，重启两服务。两列可留（对旧代码无影响）。
 
+## 六、榜带正文 + 单条正文工具 + 读多少由调用方决定（2026-10-18 晚，未部署）
+
+**由来**：外部使用者反馈文档 `docs/api-request-post-body.md` —— ①热榜拿不到帖子正文，
+要靠 `vibe_sub_corpus` 全量扫（贵且慢）②想按 id 读某一条，没有工具 ③`author` 字段被污染
+（部分行是 `someuser Score: 12` 这种拼接串）④热榜的赞数口径要能解释多旧 ⑤`window_days<90`
+时榜上最高赞偏低，容易被误读成"这个社区没流量"。
+
+**owner 定调（口径，优先于客户文档）**：
+
+> 热榜应该让用户自己选择读前多少，而不是固定，我们只对热度做排序然后返回，用户自己决定取多少。
+
+→ 原来 `limit` 硬上限 100 是**错误口径**：服务端不替调用方决定"读多少"。改成 `limit` 上限
+`TOP_POSTS_MAX_LIMIT = 1000`（**纯安全阀**，防单次回执爆量），并补 `offset` 翻页 +
+`total_in_window` / `has_more` 让调用方知道"一共多少条、还能翻几页"。回执回显
+`requested_limit` / `limit_applied` / `limit_clamped`，夹断时调用方看得见。
+
+### 6.1 读面：`top_posts()` 加 `offset` / `include_body`
+
+```
+top_posts(sub, window_days=90, limit=20, sort="score", offset=0,
+          include_body=False, body_max_chars=4000)
+```
+
+- `include_body=True` 时 SELECT 追加 `body`，逐行 `it.update(shape_body(body, url, mb))`
+- 回执新增 `total_in_window`（窗口内总条数）/ `has_more` / `offset` / `requested_limit` /
+  `limit_applied` / `limit_clamped` / `include_body`
+- 不请求正文时不读 `body` 列（`body` 可到几十 KB，榜默认不带）
+
+### 6.2 正文清洗：`clean_author()` / `strip_html()` / `shape_body()`
+
+| 函数 | 作用 |
+|---|---|
+| `clean_author(a)` | 砍掉 `\s+(Score|Comments)\s*:...` 尾巴后取第一个 token —— 治 `user Score: 12` 这类拼接污染（读面清洗，**DB 侧历史脏行不回写**） |
+| `strip_html(t)` | 先去 `script/style` 整块 → `<br>` 转 `\n` → 块级闭合转 `\n\n` → 去其余标签 → `html.unescape`（治 `&amp;` / `&gt;`） |
+| `shape_body(raw, url, max_chars)` | 返回 `{body, body_len, body_truncated, body_status}`；`body_status ∈ ok/removed/deleted/link_only/missing`，`body` 用 **`None` 而非 `""`** —— "没有内容"和"空字符串"必须能区分 |
+
+`TOP_POSTS_BODY_MAX = 20000` 是 `body_max_chars` 的硬顶；下限用 `max(1, ...)` 不设地板
+（早先写成 `max(200, ...)` 会把 `max_chars=10` 静默抬到 200，截断永不发生 —— 已改，见 §七）。
+
+### 6.3 新工具 `vibe_post_body(post_id, sub="", max_chars=8000)`
+
+- 按 `post_id` 精确取；扛 `t3_` 前缀、扛含 `/comments/<id>/` 的 URL（正则抽 id）
+- `sub` 传了就做作用域校验（防止跨 sub 串读）
+- **为什么不用 `vibe_sub_corpus`**：它的游标是 `(created_utc, post_id)` 的**开区间**
+  （`created_utc < ? OR (created_utc = ? AND post_id < ?)`），语义是"从这页之后继续翻"，
+  无法定位到单条 —— 拿时间戳算游标去撞目标帖只能靠运气撞上（已在 `mcp_server.py:6688` 与
+  `post_store.py:1489` 的注释里写死这条理由，避免后人"复用"错）
+
+### 6.4 文档同步
+
+`SKILL.md` / `SKILL.zh-CN.md` / `docs/mcp-service-guide.md` 三处同步：`limit` 口径改为
+"读多少由你决定，上限 1000"、补 `offset` / `include_body` / `body_max_chars`、正文契约
+（`body=null` + `body_status` 五态 + `body_len`/`body_truncated`）、`window_days<90` 提醒、
+以及新行 `vibe_post_body`。表头与 mcp-guide 计数 57 → **58**。
+
+## 七、验证（本轮）
+
+```
+python -m py_compile post_store.py / mcp_server.py / tests/test_top_posts.py   → COMPILE_OK
+tests/test_top_posts.py     → ALL OK（14 组；新增 include_body 状态机 ×5 /
+                                offset+total_in_window+has_more / limit 1000 不夹断 /
+                                post_body / author 清洗）
+tests/test_doc_contract_guards.py → ALL PASS（1i 从 decorator 实算工具数比对表头）
+mcp.list_tools()            → registered = 58
+                              new = ['vibe_post_body', 'vibe_sub_top_posts']
+```
+
+**踩坑记录**：`shape_body` 最初写 `mb = max(200, min(...))`，导致 `body_truncated` 断言连挂
+两次（`max_chars=10` 被抬到 200）；`top_posts` 里同样一处。两处统一改为 `max(1, min(...))`。
+**教训**：安全下限和自由上限不能写在同一个 `max/min` 嵌套里 —— 下限会静默吃掉调用方的入参。
+
+**未部署**：本轮代码已本地验证通过，等 owner 的"部署"指令。
+
+**仍未处理（客户文档 §5.2）**：`heat_age_h` 非空的覆盖率低（实测 22/400 ≈ 5.5%）。两种可能
+待查：①`apply_heat_refresh` 之外的写入路径是否也会置 `heat_refreshed_at`（若入库即写，会把
+"首次抓取"标成"已刷新"，覆盖率就虚高而不是虚低）②轮转覆盖不足（100 条/轮 × 215 个活跃 sub
+的 14 天语料，本来就要多轮）。需要拿生产库按 `heat_refresh_n>0` 与 `heat_refreshed_at>0`
+分别计数来区分，不能靠推测。
+
 

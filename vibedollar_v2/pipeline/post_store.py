@@ -12,6 +12,7 @@
 import os
 from vibedollar_v2.pipeline.db import db_conn, is_pg
 from vibedollar_v2.subname import norm_sub  # 2026-09-10: sub 名归一化 (修 lstrip("r/") BUG)
+import html
 import re
 import sqlite3
 import time
@@ -1321,7 +1322,10 @@ def catalog_top_heat(n: int = 500) -> list[dict]:
         c.close()
 
 
-TOP_POSTS_MAX_LIMIT = 100
+# 2026-10-18 (owner 定调: "取多少由用户决定"): 上限 100 → 1000 —— 它只是**防拉爆内存**的
+# 安全阀, 不是产品口径; 想要更深用 offset 翻页。带正文时单条按 body_max_chars 截断。
+TOP_POSTS_MAX_LIMIT = 1000
+TOP_POSTS_BODY_MAX = 20000
 
 
 def heat_candidates(limit: int = 100, window_days: int = 14,
@@ -1416,22 +1420,129 @@ def apply_heat_refresh(rows: list[tuple], now: int | None = None) -> int:
     return len(hit) + len(miss)
 
 
+def clean_author(a) -> str:
+    """作者名清洗 (2026-10-18, 客户实测 `u/HopefulBread5119 Score: 803`)。
+
+    污染源是早期 V1 collector 的正则把 "Score: N" 一起吃进了作者名 (线上实测 189 行)。
+    在**读面**统一清洗: 写面不动 (那是历史数据, collector 已随 V1 退役), 新数据不会再脏。
+    不修这个, 任何拿 author 做去重/查评论者画像的调用方都得自己兜底。
+    """
+    s = str(a or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"\s+(?:Score|Comments)\s*:.*$", "", s, flags=re.I)
+    return s.split()[0] if s.split() else ""
+
+
+def strip_html(text: str) -> str:
+    """正文去 HTML 标签 + 反转义实体 (客户验收标准 3: 不许有 `<p>` / `&amp;` 残留)。
+
+    只做**展示前**的轻量清洗, 不改库里原文 (原文是语料, 匹配/提炼还要用)。
+    """
+    if not text:
+        return ""
+    s = re.sub(r"(?is)<\s*(script|style)\b[^>]*>.*?<\s*/\s*\1\s*>", "", text)
+    s = re.sub(r"(?i)<\s*br\s*/?\s*>", "\n", s)
+    s = re.sub(r"(?i)</\s*(p|div|li|h[1-6]|blockquote)\s*>", "\n\n", s)
+    s = re.sub(r"(?s)<[^>]{1,2000}>", "", s)
+    return html.unescape(s)
+
+
+def shape_body(raw, url: str = "", max_chars: int = 4000) -> dict:
+    """正文 → `{body, body_len, body_truncated, body_status}` (客户验收标准 1-4)。
+
+    body_status:
+      · `ok`        —— 有正文
+      · `removed`   —— 版主移除 (Reddit 只留 "[removed]")
+      · `deleted`   —— 作者删除 ("[deleted]")
+      · `link_only` —— 正文为空且是外链帖 (纯链接帖, 没有可读正文)
+      · `missing`   —— 正文为空且看不出类型 (极少)
+
+    `body` 用 **null** 表示"没有正文", 不用空字符串冒充 —— 空字符串会让调用方
+    以为"读到了但内容为空", 两种语义必须分开。
+    """
+    txt = (raw or "").strip()
+    try:
+        mb = max(1, min(int(max_chars or 4000), TOP_POSTS_BODY_MAX))
+    except (TypeError, ValueError):
+        mb = 4000
+    if not txt:
+        link = bool(url) and "/comments/" not in str(url)
+        return {"body": None, "body_len": 0, "body_truncated": False,
+                "body_status": "link_only" if link else "missing"}
+    low = txt.lower()
+    if low.startswith("[removed") or low == "[removed]":
+        return {"body": None, "body_len": len(txt), "body_truncated": False,
+                "body_status": "removed"}
+    if low.startswith("[deleted") or low == "[deleted]":
+        return {"body": None, "body_len": len(txt), "body_truncated": False,
+                "body_status": "deleted"}
+    clean = strip_html(txt)
+    n = len(clean)
+    return {"body": clean[:mb], "body_len": n, "body_truncated": n > mb,
+            "body_status": "ok"}
+
+
+def post_body(post_id: str, sub: str = "", max_chars: int = 8000) -> dict:
+    """单条帖正文 (2026-10-18, 客户需求: 榜上选中的帖要能精确补读正文)。
+
+    为什么不复用 `vibe_sub_corpus`: 它的 cursor 是 `(created_utc, post_id)` **开区间**,
+    语义是"从这一页之后继续翻", 不是"定位到某一条" —— 拿时间戳算 cursor 去撞目标帖
+    是概率性的, 不能写进自动化流程。按 id 精确取才是对的。
+    """
+    pid = str(post_id or "").strip()
+    if not pid:
+        return {"error": "post_id 不能为空"}
+    ph = "%s" if is_pg() else "?"
+    args: list = [pid]
+    where = f"post_id = {ph}"
+    if sub:
+        where += f" AND LOWER(sub) = LOWER({ph})"
+        args.append(norm_sub(sub))
+    c = _conn()
+    try:
+        r = c.execute(
+            f"SELECT post_id, sub, title, author, url, score, comments_count, "
+            f"created_utc, fetched_at, body FROM post_store WHERE {where}", tuple(args)
+        ).fetchone()
+    finally:
+        c.close()
+    if not r:
+        return {"error": "没有这条帖" + (f" (或不属于 r/{norm_sub(sub)})" if sub else ""),
+                "post_id": pid}
+    d = dict(zip(("post_id", "sub", "title", "author", "url", "score", "comments_count",
+                  "created_utc", "fetched_at", "body"), r)) if not isinstance(r, dict) else dict(r)
+    cu = int(d.get("created_utc") or 0)
+    out = {"post_id": str(d.get("post_id") or ""), "sub": str(d.get("sub") or ""),
+           "title": str(d.get("title") or ""), "author": clean_author(d.get("author")),
+           "url": str(d.get("url") or ""), "score": int(d.get("score") or 0),
+           "comments": int(d.get("comments_count") or 0), "created_utc": cu,
+           "age_h": round((time.time() - cu) / 3600.0, 1) if cu > 0 else None}
+    out.update(shape_body(d.get("body"), d.get("url") or "", max_chars))
+    return out
+
+
 def top_posts(sub: str, window_days: int = 90, limit: int = 20,
-              sort: str = "score") -> dict:
+              sort: str = "score", offset: int = 0,
+              include_body: bool = False, body_max_chars: int = 4000) -> dict:
     """某 sub 的**热帖榜** (2026-10-18): 按我们在 post_store 里记的 Reddit 赞数排。
 
-    存在由来 (clientele 实测): "vibedollar 拉不到某个 sub 的热帖榜"。其实赞数一直在库里
+    存在由来 (客户实测): "vibedollar 拉不到某个 sub 的热帖榜"。其实赞数一直在库里
     (`post_store.score` ← ArcticShift 的 `score`), 只是从来没有"按 sub 排榜"的读面 ——
     之前只有养号用的 `vibe_warmup_threads`(按评论数、且被养号订阅门控)。
 
-    ⚠️ **口径 (必须随结果一起说给调用方)** —— `score` 是**首次入库时的快照**:
-    `upsert_posts` 用 `INSERT OR IGNORE` (PG 侧归一成 `ON CONFLICT DO NOTHING`),
-    且全仓**没有任何一处 UPDATE post_store.score**。对早已热起来的老帖误差很小
-    (抓到时已定型), 对刚发出来还在涨的新帖会偏低。它**不是**系统相关度分 ——
-    那在 `lead_pool.score` (0-100, 0=未预评分哨兵), 两者同名不同义。
+    **职责边界 (2026-10-18 owner 定调)**: 服务端**只排序、只返回**; **取多少由调用方决定**
+    (`limit` 给多少返回多少, 上限 1000 只是防一次拉爆内存的安全阀; 要更深用 `offset` 翻)。
+    回执给 `total_in_window` / `has_more`, 让调用方自己决定读到第几条。
+
+    ⚠️ **热度口径**: `score` 取自 Reddit 档案; 近期帖会被后台**有限次刷新**
+    (14 天内最多 4 次, 见 `heat_age_h`; null = 仍是首次入库快照), 老帖不再刷新。
+    它是历史热度、不是实时榜; 也**不是**系统相关度分 (那在 `lead_pool.score`)。
+    ⚠️ `window_days` 小于 90 时, 新帖的赞数还没涨起来 (首次抓取就冻结),
+    榜首会显得很低 —— 想看"这个社区的天花板"用 90 / 0。
 
     sort: score(赞数, 默认) / comments(评论数) / new(时间倒序)。
-    window_days=0 = 不限时间 (老库全量)。limit 上限 100。
+    window_days=0 = 不限时间。include_body=true 时每条带正文 (含 body_status 等元数据)。
     """
     s = norm_sub(sub)
     if not s:
@@ -1440,14 +1551,23 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
     if sort not in ("score", "comments", "new"):
         return {"error": "sort 只能是 score / comments / new"}
     try:
-        lim = max(1, min(int(limit or 20), TOP_POSTS_MAX_LIMIT))
+        want = int(limit or 20)
     except (TypeError, ValueError):
-        lim = 20
+        want = 20
+    lim = max(1, min(want, TOP_POSTS_MAX_LIMIT))
+    try:
+        off = max(0, int(offset or 0))
+    except (TypeError, ValueError):
+        off = 0
     try:
         wd = int(window_days if window_days is not None else 90)
     except (TypeError, ValueError):
         wd = 90
     wd = max(0, min(wd, 3650))
+    try:
+        mb = max(1, min(int(body_max_chars or 4000), TOP_POSTS_BODY_MAX))
+    except (TypeError, ValueError):
+        mb = 4000
 
     order = {
         "score": "score DESC, comments_count DESC, created_utc DESC",
@@ -1458,8 +1578,10 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
     now = int(time.time())
     cutoff = (now - wd * 86400) if wd else 0
     ph = "%s" if is_pg() else "?"
-    names = ("post_id", "sub", "title", "author", "url", "score",
-             "comments_count", "created_utc", "fetched_at", "heat_refreshed_at")
+    names = ["post_id", "sub", "title", "author", "url", "score",
+             "comments_count", "created_utc", "fetched_at", "heat_refreshed_at"]
+    if include_body:
+        names.append("body")
     args: list = [s]
     where = [f"LOWER(sub) = LOWER({ph})"]
     if cutoff:
@@ -1477,9 +1599,12 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
         all_n = int(st[0] or 0)
         newest = int(st[1] or 0)
         undated = int(st[2] or 0)
+        # 窗口内总条数 = 调用方"最多能读多少" (服务端不替它决定)
+        win_n = int(c.execute(f"SELECT COUNT(*) FROM post_store WHERE {w}",
+                              tuple(args)).fetchone()[0] or 0)
         rows = c.execute(
             f"SELECT {', '.join(names)} FROM post_store WHERE {w} "
-            f"ORDER BY {order} LIMIT {ph}", tuple(args + [lim])).fetchall()
+            f"ORDER BY {order} LIMIT {ph} OFFSET {ph}", tuple(args + [lim, off])).fetchall()
     finally:
         c.close()
 
@@ -1491,10 +1616,10 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
             d = dict(zip(names, r))
         cu = int(d.get("created_utc") or 0)
         hr = int(d.get("heat_refreshed_at") or 0)
-        items.append({
+        it = {
             "post_id": str(d.get("post_id") or ""),
             "title": str(d.get("title") or "")[:300],
-            "author": str(d.get("author") or ""),
+            "author": clean_author(d.get("author")),
             "url": str(d.get("url") or ""),
             "score": int(d.get("score") or 0),
             "comments": int(d.get("comments_count") or 0),
@@ -1503,15 +1628,25 @@ def top_posts(sub: str, window_days: int = 90, limit: int = 20,
             "seen_at": str(d.get("fetched_at") or ""),
             # 2026-10-18 (B): 赞数多久前回写过 (null = 从未刷新 = 仍是首次快照)
             "heat_age_h": round((now - hr) / 3600.0, 1) if hr > 0 else None,
-        })
+        }
+        if include_body:
+            it.update(shape_body(d.get("body"), it["url"], mb))
+        items.append(it)
     return {
-        "sub": s, "window_days": wd, "sort": sort, "returned": len(items),
+        "sub": s, "window_days": wd, "sort": sort,
+        "offset": off, "returned": len(items),
+        "requested_limit": want, "limit_applied": lim, "limit_clamped": bool(want > lim),
+        "total_in_window": win_n, "has_more": (off + len(items)) < win_n,
         "corpus_posts": all_n, "undated_posts": undated, "newest_utc": newest,
+        "include_body": bool(include_body),
         "items": items,
-        "note": ("score/comments 来自 Reddit 档案; 近期帖会被后台**有限次刷新**"
-                 "(见每行 heat_age_h, null = 仍是首次入库快照; 老帖不再刷新 —— "
-                 "老帖赞数已定型, 新帖涨得快所以优先刷)。仍请当\"历史热度\"看, "
-                 "不要当实时榜。系统相关度分是另一个字段 (vibe_leads 的 score), 与这里无关。"),
+        "note": ("服务端只做排序, **取多少由你决定** (limit 直接生效; 上限 1000 只是防拉爆, "
+                 "要更深用 offset 翻; total_in_window 是窗口内可用总量)。"
+                 "score/comments 来自 Reddit 档案; 近期帖会被后台**有限次刷新**"
+                 "(见每行 heat_age_h, null = 仍是首次入库快照; 老帖不再刷新)。"
+                 "属历史热度, 不是实时榜; 系统相关度分是另一个字段 (vibe_leads 的 score)。"
+                 + (" 正文已去 HTML/转义; body=null 表示没有正文 (看 body_status: "
+                    "removed/deleted/link_only/missing)。" if include_body else "")),
     }
 
 

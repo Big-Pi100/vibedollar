@@ -47,19 +47,27 @@ def _seed():
         created_utc INTEGER DEFAULT 0, fetched_at TEXT,
         heat_refreshed_at INTEGER DEFAULT 0, heat_refresh_n INTEGER DEFAULT 0)""")
     rows = [
-        # post_id, sub,       score, comments, created_utc
-        ("p1", "SaaS",        500,  10,        NOW - 2 * D),
-        ("p2", "SaaS",        120,  300,       NOW - 10 * D),
-        ("p3", "SaaS",        30,   5,         NOW - 40 * D),
-        ("p4", "SaaS",        5,    50,        NOW - 200 * D),
-        ("p5", "SaaS",        900,  1,         0),             # 老数据无时间戳
-        ("x1", "other",       9999, 999,       NOW - D),       # 别的 sub, 不该出现
+        # post_id, sub,  score, comments, created_utc,          body,                author, url
+        ("p1", "SaaS",  500,  10,  NOW - 2 * D,
+         "Hello <p>world</p> &amp; more text here",
+         "u/alice", "https://www.reddit.com/r/SaaS/comments/p1/x/"),
+        ("p2", "SaaS",  120,  300, NOW - 10 * D, "[removed]",
+         "u/bob", "https://www.reddit.com/r/SaaS/comments/p2/x/"),
+        ("p3", "SaaS",  30,   5,   NOW - 40 * D, "",
+         "u/carol", "https://example.com/some-link"),          # 纯链接帖
+        ("p4", "SaaS",  5,    50,  NOW - 200 * D, "",
+         "u/dave", "https://www.reddit.com/r/SaaS/comments/p4/x/"),   # 无正文
+        ("p5", "SaaS",  900,  1,   0, "[deleted]",
+         "u/erin", "https://www.reddit.com/r/SaaS/comments/p5/x/"),   # 无时间戳 + 已删
+        # 别的 sub, 不该出现在 SaaS 榜里; author 带历史污染
+        ("x1", "other", 9999, 999, NOW - D, "body x",
+         "u/HopefulBread5119 Score: 803", "https://www.reddit.com/r/other/comments/x1/x/"),
     ]
-    for pid, sub, sc, cc, cu in rows:
+    for pid, sub, sc, cc, cu, bd, au, url in rows:
         conn.execute(
             "INSERT INTO post_store (post_id, sub, title, body, author, url, "
             "score, comments_count, created_utc, fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (pid, sub, f"title {pid}", "", "u", f"https://reddit.com/{pid}",
+            (pid, sub, f"title {pid}", bd, au, url,
              sc, cc, cu, "2026-10-18 00:00:00"))
     conn.commit()
     conn.close()
@@ -245,12 +253,68 @@ def test_fetch_posts_by_ids_mapping():
     ck("ccc" not in out and "ddd" not in out, "档案里没有的 id 不出现在结果里", sorted(out))
 
 
+def test_include_body_and_status():
+    """客户验收标准 1-4: 字段必在 / 状态可判 / 去 HTML 与转义 / 截断自洽。"""
+    _seed()
+    d = ps.top_posts("SaaS", window_days=0, limit=10, include_body=True, body_max_chars=10)
+    by = {i["post_id"]: i for i in d["items"]}
+    need = {"body", "body_len", "body_truncated", "body_status"}
+    ck(all(need <= set(v) for v in by.values()), "每条都带 4 个正文字段 (值可为 null)")
+    ck(by["p1"]["body_status"] == "ok"
+       and "<p>" not in by["p1"]["body"] and "&amp;" not in by["p1"]["body"],
+       "ok: 去掉了 HTML 标签与 &amp; 实体", by["p1"]["body"])
+    ck(by["p1"]["body_truncated"] is True and by["p1"]["body_len"] > 10,
+       "截断自洽: body_truncated=true 时 body_len > body_max_chars",
+       (by["p1"]["body_len"], by["p1"]["body"]))
+    ck(by["p2"]["body_status"] == "removed" and by["p2"]["body"] is None,
+       "removed: body=null (不用空串冒充)", by["p2"])
+    ck(by["p3"]["body_status"] == "link_only", "link_only: 空正文 + 外链", by["p3"])
+    ck(by["p4"]["body_status"] == "missing", "missing: 空正文 + reddit 内链", by["p4"])
+    ck(by["p5"]["body_status"] == "deleted", "deleted: 作者已删", by["p5"])
+    d2 = ps.top_posts("SaaS", window_days=0, limit=1)
+    ck("body" not in d2["items"][0], "include_body=false 时响应不多字段 (零影响)")
+
+
+def test_limit_offset_and_total():
+    """owner 定调: 服务端只排序, 取多少由调用方决定 (limit 生效 + offset 翻页)。"""
+    _seed()
+    d1 = ps.top_posts("SaaS", window_days=0, limit=2, sort="new")
+    d2 = ps.top_posts("SaaS", window_days=0, limit=2, sort="new", offset=2)
+    ids1 = [i["post_id"] for i in d1["items"]]
+    ids2 = [i["post_id"] for i in d2["items"]]
+    ck(len(ids1) == 2 and len(ids2) == 2 and not (set(ids1) & set(ids2)),
+       "offset 翻页不重叠 (2 + 2)", (ids1, ids2))
+    ck(d1["total_in_window"] == 5 and d1["has_more"] is True,
+       "total_in_window=5 / has_more=true (调用方自己决定读多少)", d1["total_in_window"])
+    d3 = ps.top_posts("SaaS", window_days=0, limit=10000)
+    ck(d3["limit_applied"] == 1000 and d3["limit_clamped"] is True,
+       "超上限只回显限制 (1000), 不静默改语义", (d3["limit_applied"], d3["limit_clamped"]))
+    d4 = ps.top_posts("SaaS", window_days=0, limit=500)
+    ck(d4["limit_applied"] == 500 and d4["limit_clamped"] is False,
+       "500 条直接生效 (旧版上限 100 会砍掉)", d4["limit_applied"])
+
+
+def test_post_body_and_author():
+    _seed()
+    d = ps.post_body("p1", max_chars=5)
+    ck(d["post_id"] == "p1" and d["body_status"] == "ok" and d["body_truncated"] is True,
+       "post_body: 按 id 精确取 + 截断", {k: d.get(k) for k in ("post_id", "body_status")})
+    ck(ps.post_body("p1", sub="other").get("error"), "post_body: sub 不符要报错 (防 id 用错社区)")
+    ck(ps.post_body("nope").get("error"), "post_body: 不存在的 id 明确报错")
+    ck(ps.clean_author("u/HopefulBread5119 Score: 803") == "u/HopefulBread5119",
+       "author 清洗: 去掉 Score: N 污染")
+    x = ps.top_posts("other", window_days=0, limit=1)["items"][0]
+    ck(x["author"] == "u/HopefulBread5119", "榜单里的 author 已清洗", x["author"])
+
+
 if __name__ == "__main__":
     for fn in (test_sort_by_score_in_window, test_sort_by_comments, test_sort_by_new,
                test_window_and_normalization, test_limit_clamp_and_bad_sort,
                test_rows_contract, test_heat_candidates_rotation,
                test_apply_heat_refresh, test_tick_once_with_fake_provider,
-               test_schema_migration_adds_columns, test_fetch_posts_by_ids_mapping):
+               test_schema_migration_adds_columns, test_fetch_posts_by_ids_mapping,
+               test_include_body_and_status, test_limit_offset_and_total,
+               test_post_body_and_author):
         print("==", fn.__name__)
         fn()
     print("\n" + ("ALL OK" if not FAILS else "FAILED %d: %s" % (len(FAILS), FAILS)))
