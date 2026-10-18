@@ -559,6 +559,148 @@ def _parse_ts(s: str) -> int:
         return 0
 
 
+# ── 全量评论轮转腿 (2026-10-18 晚, owner: "修复要全量 sub 覆盖") ──────────────
+# 为什么需要: tick 的评论腿 + refresh_stale_comments 的锚点只有 ~284 个
+#   (product_sub_list ∪ sub_monitor active)。实测 7 天内:
+#     帖面 15,686/41,837 sub 有入库 (37%)
+#     评论面 **738/55,709 (1.3%)**
+#   其余 5.4 万个 sub 的评论只在"低于分档帽"时被 P2 补一次, 补满即停 —— 那不是保鲜。
+# 本腿: 拿「我们已有帖的 sub」当轮转名单(存进 comment_pull_state 本身), 每轮挑
+#   `last_pull_at` 最老的 N 个, 用与新 tick 腿**同一套** asc + 内容时间水位拉一页。
+# 预算: 25 个/5min = 300 请求/小时 ≈ 现有上游负载(~1,400/h) 的 +21%;
+#   41,837 个 sub 一轮 ≈ 5.8 天。周期由 COMMENT_SWEEP_PER_RUN 调, 置 0 或
+#   COMMENT_SWEEP_ENABLED=False 即整腿关闭。
+COMMENT_SWEEP_ENABLED = True
+COMMENT_SWEEP_PER_RUN = 25         # 每轮拉几个 sub (5 分钟一轮 → 300/h)
+COMMENT_SWEEP_SEED_MIN = 1000      # comment_pull_state 行数低于此 → 认为没灌过名单
+COMMENT_SWEEP_BOOTSTRAP_S = COMMENT_FETCH_OVERLAP_S   # 从未拉过 → 从 now-6h 起
+COMMENT_SWEEP_RL_WINDOW = 600      # 上游近 10 分钟撞过 429 → 本轮让路
+# seed 要在 228 万行的 post_store 上做一次 `DISTINCT lower(sub)` —— 生产实测 **11.7 秒**。
+# 这个开销只该付一次: 灌成功后行数涨到 ~4 万, `COMMENT_SWEEP_SEED_MIN` 会挡住后续调用;
+# 但**失败**时必须也别每 5 分钟重试(否则每轮卡 12 秒), 所以再加一个进程内一次性标记。
+_SEED_TRIED = False
+
+
+def comment_sweep_seed(force: bool = False) -> int:
+    """把「有帖的 sub」灌进 `comment_pull_state` 当轮转名单 (幂等, 返回新增行数)。
+
+    名单口径 = `post_store` 里出现过的 sub（= 我们真持有语料的社区）。不依赖
+    sub_catalog.posts_90d 标记（那列会滞后），也不含"目录里有但没帖"的 sub
+    （对它们拉评论没有意义）。
+
+    为什么名单存在 comment_pull_state 本身而不是另开一张: 轮转键就是 `last_pull_at`,
+    多一张表反而要多一次 join; 而"有名字 = 在轮转名单里"这个语义本身也够清楚。
+    幂等: `NOT IN (SELECT sub FROM comment_pull_state)`, 重复跑只补缺的。
+    """
+    global _SEED_TRIED
+    c = _conn()
+    try:
+        if not force:
+            if _SEED_TRIED:
+                return 0          # 本进程已试过(成功或失败) → 不再付那 12 秒
+            n_have = int(c.execute(
+                "SELECT count(*) FROM comment_pull_state").fetchone()[0] or 0)
+            if n_have >= COMMENT_SWEEP_SEED_MIN:
+                return 0
+        now_s = time.strftime("%Y-%m-%d %H:%M:%S")
+        cur = c.execute(
+            "INSERT INTO comment_pull_state (sub, last_max_utc, last_pull_at, created_at) "
+            "SELECT s, 0, '', ? FROM (SELECT DISTINCT lower(sub) AS s FROM post_store "
+            "                         WHERE sub IS NOT NULL AND sub <> '') t "
+            "WHERE s NOT IN (SELECT lower(sub) FROM comment_pull_state)",
+            (now_s,))
+        c.commit()
+        _SEED_TRIED = True
+        return int(getattr(cur, "rowcount", 0) or 0)
+    except Exception as e:  # noqa: BLE001 — 灌名单失败不该挡住整腿
+        _SEED_TRIED = True        # 本进程别再试 (12s × 每轮太贵)
+        print(f"[comment-sweep] ⚠️ seed 失败: {type(e).__name__}: {str(e)[:80]}")
+        return 0
+    finally:
+        c.close()
+
+
+def comment_sweep_pick(n: int = COMMENT_SWEEP_PER_RUN) -> list[str]:
+    """按 `last_pull_at` 最久优先挑 n 个 sub（空串 = 从未拉过, 排最前）。"""
+    if n <= 0:
+        return []
+    c = _conn()
+    try:
+        rows = c.execute(
+            "SELECT sub FROM comment_pull_state ORDER BY last_pull_at ASC, sub ASC "
+            "LIMIT ?", (int(n),)).fetchall()
+        return [str(r[0]) for r in rows if r and r[0]]
+    except Exception:  # noqa: BLE001
+        return []
+    finally:
+        c.close()
+
+
+def _comment_state_one(sub: str) -> tuple[str, int]:
+    c = _conn()
+    try:
+        r = c.execute("SELECT last_pull_at, COALESCE(last_max_utc, 0) "
+                      "FROM comment_pull_state WHERE lower(sub)=lower(?)",
+                      (sub,)).fetchone()
+        return (str(r[0] or ""), int(r[1] or 0)) if r else ("", 0)
+    except Exception:  # noqa: BLE001
+        return ("", 0)
+    finally:
+        c.close()
+
+
+def comment_sweep_tick(limit: int = COMMENT_SWEEP_PER_RUN, provider=None,
+                       now_ts: int | None = None) -> dict:
+    """全量评论轮转一轮：挑 N 个最久没拉的 sub，各拉一页（asc + 内容时间水位）。
+
+    与 tick 评论腿共用同一套语义（`comment_after_and_skip` + `_save_comment_state`），
+    区别只在**名单来源**与**节奏**：tick 腿是 284 个 active 高频, 本腿是全量低频。
+
+    撞 429 → 立即收尾（不写状态，下轮同一批重试）；单 sub 异常不影响其余。
+    """
+    from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
+    from vibedollar_v2.pipeline import post_store
+    t0 = time.time()
+    now = int(now_ts or time.time())
+    seeded = comment_sweep_seed()
+    if limit <= 0:
+        return {"skipped": "disabled", "seeded": seeded}
+    # 让路: 限流期不抢请求
+    try:
+        if _asp.rate_limited_recently(COMMENT_SWEEP_RL_WINDOW):
+            return {"skipped": "rate_limited", "seeded": seeded}
+    except Exception:  # noqa: BLE001
+        pass
+    subs = comment_sweep_pick(limit)
+    if not subs:
+        return {"skipped": "empty_roster", "seeded": seeded}
+    if provider is None:
+        provider = _asp.ArcticShiftProvider()
+    rl_at_start = float(getattr(_asp, "_RATE_LIMITED", 0.0) or 0.0)
+    swept, n_new, n_err, rl_hit = [], 0, 0, 0
+    for sub in subs:
+        if float(getattr(_asp, "_RATE_LIMITED", 0.0) or 0.0) > rl_at_start:
+            rl_hit = 1
+            break
+        try:
+            lp, mx = _comment_state_one(sub)
+            after = (mx if mx > 0 else now - COMMENT_SWEEP_BOOTSTRAP_S)
+            r = post_store.pull_comments_sub(sub, provider, limit=COMMENT_PAGE,
+                                             days=post_store.SHALLOW_WINDOW_DAYS,
+                                             after=after, order="asc")
+            if r.get("err"):
+                n_err += 1
+                continue
+            _save_comment_state(sub, int(r.get("max_utc") or 0), now)
+            swept.append(sub)
+            n_new += int(r.get("new") or 0)
+        except Exception:  # noqa: BLE001 — 单 sub 失败不影响整轮
+            n_err += 1
+    return {"swept": len(swept), "new": n_new, "errs": n_err, "rl_hit": rl_hit,
+            "seeded": seeded, "picked": len(subs),
+            "t": round(time.time() - t0, 1)}
+
+
 def _comment_tick_one(sub: str, provider, days: int, last_pull_at: str,
                       last_max_utc: int, rl_at_start: float):
     """单 sub 评论增量拉取 (P1-1)。返回 dict 或 None(= 本轮跳过该 sub)。

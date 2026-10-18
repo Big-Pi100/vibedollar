@@ -85,6 +85,16 @@ RELEASE_INTERVAL = 600
 # 2026-10-18 (方案 B): 帖子热度刷新节拍 — 30min 一轮, 单轮 100 条 (2 次请求)。
 # 与取货腿共享 ArcticShift 配额, 所以撞过 429 时本腿自动跳过 (heat_refresh 内部判)。
 HEAT_REFRESH_INTERVAL = 1800
+
+# 2026-10-18 晚 (owner: "修复要全量 sub 覆盖"): 全量评论轮转腿。
+#   背景: tick 评论腿 + 评论锚点名单只有 ~284 个 sub(订阅面)。实测 7 天内
+#     · 帖面 15,686 / 41,837 sub 有入库
+#     · 评论面 738 / 55,709 = 1.3%  <- 其余只在"低于分档帽"时被 P2 补一次, 补满即停
+#   本腿拿「我们已有帖的 sub」当轮转名单(SEED 进 comment_pull_state), 按 last_pull_at
+#   最久优先挑 N 个, 用与 tick 腿同一套 asc + 内容时间水位拉一页。
+#   预算: 25 个 / 5 分钟 = 300 请求/小时 (~现有负载 1,400/h 的 +21%); 41,837 一轮约 5.8 天。
+COMMENT_SWEEP_INTERVAL = 300
+COMMENT_SWEEP_PER_RUN = 25
 # 2026-09-07 (负载自适应): PG 忙度门控 — 轮间隔动态延长。2 核 VPS,
 # 30min 轮 ~32s 占 11% 余量大; loadavg(1min) > 阈值 (2核×125%) → 下轮 ×2
 # (封顶 MAX); load < 恢复线 → 回 30min。插队单跑 (<1s) 不受门控影响。
@@ -991,7 +1001,8 @@ def scheduler_loop():
     last_fresh_kw = 0
     last_fresh_post = 0     # 2026-09-24: 新帖即时匹配 (新鲜层) 的上次检测时刻
     last_release = 0.0   # 未判定超时释放 (2026-09-19 §b1)
-    last_heat = 0.0      # 帖子热度刷新 (2026-10-18 方案 B)
+    last_heat = 0.0
+    last_comment_sweep = 0.0   # 全量评论轮转 (2026-10-18 晚)      # 帖子热度刷新 (2026-10-18 方案 B)
     pipe_interval = PIPELINE_INTERVAL_BASE
     while True:
         # 1. sub 拉取 (60s) — 汇总 + 每 sub 明细
@@ -1108,6 +1119,30 @@ def scheduler_loop():
             except Exception as _hre:  # noqa: BLE001 — 刷新失败不影响主循环
                 run_log.log("heat_refresh", False, "tick_once", str(_hre)[:200])
             last_heat = now
+        # 1.8 全量评论轮转 (5min, 2026-10-18 晚 — owner: "修复要全量 sub 覆盖")
+        #   与 1.7 的 tick 评论腿是两条**不同作用域**的腿:
+        #     - tick 评论腿: ~284 active, 30 分钟~1 小时 (订阅面新鲜度)
+        #     - 本腿: 全量(我们已有帖的 sub, ~4.2 万), 按 last_pull_at 最久优先轮转,
+        #       一轮约 5.8 天 (语料面覆盖率 1.3% -> 100%)
+        #   两者共用 comment_pull_state 的内容时间水位, 靠 last_pull_at 排序自然错开。
+        #   撞 429 / 近 10 分钟限流 -> 本轮让路。
+        if now - last_comment_sweep >= COMMENT_SWEEP_INTERVAL:
+            try:
+                from vibedollar_v2.pipeline import sub_pull as _sp2
+                if _sp2.COMMENT_SWEEP_ENABLED:
+                    _cs = _sp2.comment_sweep_tick(COMMENT_SWEEP_PER_RUN)
+                    if _cs.get("skipped"):
+                        run_log.log("comment_sweep", True,
+                                    f"skipped={_cs['skipped']} seeded={_cs.get('seeded', 0)}")
+                    else:
+                        run_log.log("comment_sweep", True,
+                                    f"picked={_cs.get('picked', 0)} "
+                                    f"swept={_cs.get('swept', 0)} new={_cs.get('new', 0)} "
+                                    f"errs={_cs.get('errs', 0)} seeded={_cs.get('seeded', 0)} "
+                                    f"rl={_cs.get('rl_hit', 0)} t={_cs.get('t')}s")
+            except Exception as _cse:  # noqa: BLE001 — 轮转失败不影响主循环
+                run_log.log("comment_sweep", False, "comment_sweep_tick", str(_cse)[:200])
+            last_comment_sweep = now
         # 2. 词搜 (30min) — 2026-09-09 (C-2) 退役:
         # 词搜腿 (run_word_searches — word_queue 取词 → 锚点 sub 内搜 → 入库)
         # 已停用。internal 模式 (库内再捞) 实测 new=0 空转 (语料全量已入库);

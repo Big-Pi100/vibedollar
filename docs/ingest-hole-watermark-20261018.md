@@ -366,3 +366,61 @@ vibedollar_v2/pipeline/providers/arctic_shift_provider.py
 1. `comment_pull_state` 应逐步涨到 ~284 个活跃 sub（受 `COMMENT_MIN_INTERVAL_S=30min` 节流）
 2. 重跑 §一 的三步比对：**r/sideproject 12 小时覆盖率从 39% → 95%+**
 3. 观察 `post_store` / `comment_store` 的逐小时入库是否还出现成片 0（§三 的洞）
+
+---
+
+## 十、全量评论轮转腿（2026-10-18 00:10，owner: "修复要全量 sub 覆盖"）
+
+### 10.1 为什么必须加这条腿
+
+修完 asc 之后我又犯了一次同样的错：**只盯着 284 个 active sub**。实测覆盖率：
+
+| 面 | 7 天内有入库的 sub | 总 sub | 覆盖 |
+|---|--:|--:|--:|
+| 帖 | 15,686 | 41,837 | 37% |
+| 评论 | **738** | 55,709 | **1.3%** |
+
+评论面 98.7% 的 sub 一周没动。原因是增量名单只有两个来源：
+`comment_anchor_subs()`（订阅面 ∪ 池内 active）≈ 284。其余 3.7 万 sub 的评论只在
+**低于分档帽（300/800/1500）**时被 P2 补一次，补满即停 —— 那是"填充"，不是"保鲜"。
+
+### 10.2 设计
+
+| 维度 | 做法 |
+|---|---|
+| 名单 | **我们已有帖的 sub**（`post_store` distinct sub，≈4.2 万），SEED 进 `comment_pull_state` |
+| 轮转键 | `last_pull_at ASC`（空串 = 从未拉过，排最前），靠排序天然错开 |
+| 拉取 | 复用 tick 腿同一套：`comment_after_and_skip` + `order="asc"` + `_save_comment_state` |
+| 引导 | 从未拉过 → `after = now - 6h`（与 tick 腿一致，不回填历史） |
+| 预算 | `COMMENT_SWEEP_PER_RUN = 25` / `COMMENT_SWEEP_INTERVAL = 300s` = **300 请求/小时**（≈现有负载 1,400/h 的 +21%）；41,837 个一轮 ≈ **5.8 天** |
+| 让路 | 近 10 分钟撞过 429 → 整轮跳过；撞 429 立即收尾、不写状态 |
+| 开关 | `COMMENT_SWEEP_ENABLED=False` 或 `COMMENT_SWEEP_PER_RUN=0` 即整腿关闭 |
+
+**一个必须处理的开销**：seed 要在 228 万行的 `post_store` 上做一次
+`SELECT DISTINCT lower(sub)` —— 生产实测 **11.7 秒**。所以：
+
+1. 成功灌入后行数涨到 ~4.2 万，`COMMENT_SWEEP_SEED_MIN=1000` 会挡住后续调用
+2. **失败也别每轮重试** —— 加了进程内 `_SEED_TRIED` 一次性标记（否则每 5 分钟卡 12 秒）
+
+### 10.3 与 tick 评论腿的分工（两条腿，不是一条）
+
+| | tick 评论腿 | 全量轮转腿（新） |
+|---|---|---|
+| 作用域 | ~284 active | ~41,837（我们已有帖的 sub） |
+| 节奏 | 30 分钟 ~ 1 小时 | 5.8 天一轮 |
+| 目的 | 订阅面新鲜度 | 语料面覆盖率 |
+| 水位 | `comment_pull_state.last_max_utc` | 同左（共用，靠 `last_pull_at` 错开） |
+
+### 10.4 测试：`tests/test_comment_sweep.py`（新，sqlite 桩，无网络）
+
+```
+S1-S3 seed:  灌入 5 个有帖 sub / 幂等 / 空 sub 不收
+P1-P4 pick:  从未拉过最优先 / 其次最久 / limit 生效 / limit=0 即关
+T1-T8 tick:  拉 3 个 / 全部 order=asc / bootstrap=now-6h / 写 last_pull_at /
+             水位被本批 max_utc 推进 / 第二轮按轮转换人 / 429 让路 / 关闭开关
+→ ALL OK（16 项）
+```
+
+回归：`test_pull_leak` ALL OK、`test_comment_tick` 18/18、`test_top_posts` ALL OK、
+`test_doc_contract_guards` ALL PASS、`test_g1_g8_guards` 全通过。
+`test_comment_ts_fallback` 仍是 23/24（唯一红的 G1 是改动前就有的）。
