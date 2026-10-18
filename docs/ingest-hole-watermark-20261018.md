@@ -331,3 +331,38 @@ tests/test_comment_ts_fallback.py  23/24（唯一红的 G1 是**改动前就红*
 - **引导起点 `now-6h`**：首次接管时不回填更早的评论（与旧行为等价，不是退步）。
 - **`test_app_advice_chips` / `test_comment_url_absolute`(G4) / `test_c6_locked_band` 的红**
   同样是改动前就有的（干净树对比确认），本次未触碰。
+
+---
+
+## 九、部署（2026-10-18 23:41 CST 已上线）
+
+**走 `scripts/deploy_python.py`**（不手工 scp），一次装 3 个文件：
+
+```
+vibedollar_v2/pipeline/sub_pull.py
+vibedollar_v2/pipeline/post_store.py
+vibedollar_v2/pipeline/providers/arctic_shift_provider.py
+```
+
+| 检查 | 结果 |
+|---|---|
+| 双端 md5 | 3 文件线上 = 仓库（`87643c3ecf61` / `aaed14c408e7` / `1557501e52cd`） |
+| 漂移 | **0 / 不可执行 0 / 缺失 0** |
+| 停机 | **对外 ≈0** —— 保活实例顶住，主 unit 重启 0.2s（mcp-server PID → 1525045 / v3-backend → 1525042） |
+| 清单 | 这 3 个文件只在**反向期望集**（比对存在性、不比 md5），故清单内容未变、无需单独提交 |
+| 备份 | `backup/deploy_20261018_234123/` |
+
+**上线后验证（部署 + 4 分钟）**：
+
+```
+新表                      comment_pull_state 已建
+评论水位                 7 个 sub 已写入（4 → 7，持续增长）
+部署后 ok=0 的事件        **零**（无异常、无 429）
+帖腿                     22:42–23:45 连续 pulled=2/3/0，节奏正常
+```
+
+**待观察项（需要数小时）**：
+
+1. `comment_pull_state` 应逐步涨到 ~284 个活跃 sub（受 `COMMENT_MIN_INTERVAL_S=30min` 节流）
+2. 重跑 §一 的三步比对：**r/sideproject 12 小时覆盖率从 39% → 95%+**
+3. 观察 `post_store` / `comment_store` 的逐小时入库是否还出现成片 0（§三 的洞）
