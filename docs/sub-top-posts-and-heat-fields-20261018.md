@@ -323,3 +323,67 @@ mcp.list_tools() → 58；vibe_sub_top_posts 参数 9 个（含 refresh / refres
 3. `top_posts('indiehackers', 90)` 榜首赞数应从 51 涨到合理量级
 
 
+
+## 九、A+C+D 部署（2026-10-18 21:21 CST 已上线）
+
+**这次走 `scripts/deploy_python.py`，不再手工 scp。** 起因：下午那次（§五）手工 scp 把
+Windows 工作区的 CRLF 带上了线（`mcp_server.py` 8,332 行 / `v3_scheduler.py` 1,356 行），
+且新文件 `heat_refresh.py` 没登记进 `systemd-scripts.json` → 巡检 §13 报 2 个 🔴 漂移、
+§15 报 1 个 🟡 反向漂移。而该脚本的 docstring 头三条注意事项正好就是「忘部署 / 带 CRLF /
+忘刷清单」——工具一直在，我没用。
+
+**部署内容**：`mcp_server.py` / `v3_scheduler.py` / `pipeline/post_store.py` /
+`pipeline/heat_refresh.py` + 两个 SKILL 文档（`publish/vibedollar-skill/SKILL{,.zh-CN}.md`）。
+
+**脚本自证（全部通过）**：
+
+| 检查 | 结果 |
+|---|---|
+| LF 归一 | `mcp_server.py` 8,478 行 CRLF → 已归一并上传（v3_scheduler 1,358 行同） |
+| 双端 md5 | 4 文件线上 = 仓库（`f9d945df…` / `9c2e9576…` / `adfc9f1e…` / `481a9359…`） |
+| 清单刷新 | 自动生成并同步；`heat_refresh.py` 已进 `expect.files`（314 条） |
+| 停机时长 | **对外 ≈0** —— 保活实例 `mcp-keepsv-1792329744` 在同端口顶上，主 unit 重启 0.2s |
+| 漂移（业务机口径） | **漂移 0 / 不可执行 0 / 缺失 0** |
+| 服务 | mcp-server active（PID 1478685）/ v3-backend active（PID 1478683） |
+
+> ⚠️ 口径坑：`check_systemd_scripts.py --check` 用 `os.path.exists()` 查**本机**
+> `/opt/vibedollar`，**只能在业务机上跑**。在 Windows 上跑会把 69 条全报「缺失」
+> （我第一次就踩了，线上文件其实完好）。正确姿势：`ssh vibedollar 'cd /opt/vibedollar
+> && venv/bin/python scripts/check_systemd_scripts.py --check'`。
+
+**功能验证（上线后实测）**：
+
+```
+tools/list            → 58；vibe_sub_top_posts 参数 9 个（含 refresh / refresh_max）
+vibe_post_body        → 存在
+post_store 列         → heat_ok_at:bigint / heat_refresh_n:integer / heat_refreshed_at:bigint
+run_log heat_refresh  → 21:23:06  cand=100 fetched=100 missing=0 **ok=100** removed=6 scope=215 t=4.4s
+                        （21:15 那轮还是旧格式，无 ok= → 确认代码已切换）
+heat_ok_at > 0        → 100 行（新列首轮已回写）
+```
+
+**A 的核心效果（这是本次改造的目的）**：
+
+| | 旧口径（部署前 400 条） | 新口径（首轮 100 条） |
+|---|---|---|
+| 覆盖 sub 数 | 77 / 215 | **100 / 100 条 = 每个 sub 恰好 1 条** |
+| 分数分布 | 378 / 400 是 **score=1** | **avg 672.9，max 27,293**（r/todayilearned） |
+| 帖龄 | **全部 0–2 小时** | **avg 3.7 天** |
+
+即：预算从「最新的 100 条」转到了「每个社区的榜首」。抽样：`todayilearned 27,293` /
+`ADHD 3,846` / `LosAngeles 3,172` / `povertyfinance 3,148`。
+
+**遗留（预期内，非缺陷）**：`indiehackers` 榜首（score 51）尚未被读到
+（`heat_refresh_n=0`）—— 横扫是每轮 100 个 sub 各取 #1，215 个 sub 要 2–3 轮才覆盖一遍，
+下一轮（约 21:53）就会轮到。这也是「部署后必看」的第 2 项指标（`heat_ok_at>0` 应陆续涨到 ≥200）。
+
+**顺带修的本地环境问题**：`~/.ssh/config` 里有两个同名 `Host vibedollar`，第二段
+（2026-09-19 加的）只写了 `ProxyJump vibedollar-ops` —— ssh 按参数取首个命中值，
+`HostName` 用第一段的直连 IP、`ProxyJump` 却从第二段生效，于是主别名被强制绕运维机；
+运维机 jitter 时 `ssh vibedollar` 整条挂掉，`deploy_python.py` 与巡检全部卡死
+（本次部署第一次跑就因此超时）。已把第二段改成独立别名 `vibedollar-jump`，主别名保持直连；
+原文件备份 `~/.ssh/config.bak-20261018`。
+
+**回滚**：`backup/deploy_20261018_212136/`（4 文件）与 `backup/deploy_20261018_212518/`
+（2 个 SKILL）内是旧版；`cp -a` 覆盖回 `/opt/vibedollar/...` 后重启 mcp-server / v3-backend。
+`heat_ok_at` 列可留（对旧代码无影响）。
