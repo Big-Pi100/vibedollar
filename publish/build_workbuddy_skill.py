@@ -262,7 +262,7 @@ def _skill_payload(skill_dir: Path):
     raw = (SRC / "SKILL.md").read_text(encoding="utf-8")
     body = re.sub(r"^---\s*\n.*?\n---\s*\n", "", raw, count=1, flags=re.S)
     body = re.sub(r"^- \[中文版 SKILL\].*\n", "", body, count=1, flags=re.M)
-    (skill_dir / "SKILL.md").write_text(SKILL_FRONTMATTER + body, encoding="utf-8")
+    (skill_dir / "SKILL.md").write_text(SKILL_FRONTMATTER + body, encoding="utf-8", newline="\n")
     # 2026-10-15: 技能包的 display_name 也必须与专家包**同源** (同一个 DISPLAY_NAME 常量)。
     _sk = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
     assert f"display_name: {_DN_ZH}" in _sk and f"display_name_en: {_DN_EN}" in _sk, \
@@ -327,10 +327,10 @@ def build_expert():
     pj_dir = dest / ".codebuddy-plugin"
     pj_dir.mkdir(parents=True)
     (pj_dir / "plugin.json").write_text(
-        json.dumps(pj, ensure_ascii=False, indent=2), encoding="utf-8")
+        json.dumps(pj, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
 
     (dest / "agents").mkdir()
-    (dest / "agents" / f"{NAME}.md").write_text(AGENT_MD, encoding="utf-8")
+    (dest / "agents" / f"{NAME}.md").write_text(AGENT_MD, encoding="utf-8", newline="\n")
     # 2026-10-15: displayName 有**两处** (plugin.json + agents/*.md frontmatter) ——
     #   写完立刻读回来断言, 保证与常量同源 (上次 DEFAULT_PROMPT 就是两处手抄才被打回)。
     _agent_txt = (dest / "agents" / f"{NAME}.md").read_text(encoding="utf-8")
@@ -339,7 +339,7 @@ def build_expert():
 
     # 声明依赖的 vibedollar MCP（召唤专家时弹引导卡片，用户填 API Key）
     (dest / ".mcp.json").write_text(
-        json.dumps(MCP_JSON, ensure_ascii=False, indent=2), encoding="utf-8")
+        json.dumps(MCP_JSON, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
 
     (dest / "avatars").mkdir()
     real_avatar = DIST.parent / "assets" / "expert-avatar.png"
@@ -365,12 +365,12 @@ def build_connector():
     (dest / "skills" / NAME).mkdir(parents=True)
 
     (dest / "connector-meta.json").write_text(
-        json.dumps(CONNECTOR_META, ensure_ascii=False, indent=2), encoding="utf-8")
+        json.dumps(CONNECTOR_META, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
     (dest / "mcp.json").write_text(
-        json.dumps(CONNECTOR_MCP, ensure_ascii=False, indent=2), encoding="utf-8")
+        json.dumps(CONNECTOR_MCP, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
     (dest / "token-schema.json").write_text(
-        json.dumps(TOKEN_SCHEMA, ensure_ascii=False, indent=2), encoding="utf-8")
-    (dest / "icon.svg").write_text(ICON_SVG, encoding="utf-8")
+        json.dumps(TOKEN_SCHEMA, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+    (dest / "icon.svg").write_text(ICON_SVG, encoding="utf-8", newline="\n")
 
     _skill_payload(dest / "skills" / NAME)
 

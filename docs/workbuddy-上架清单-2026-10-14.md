@@ -28,9 +28,9 @@
 
 | 包 | 对应入口 | 内容 | 体积 |
 |:---|:---------|:-----|:-----|
-| **`vibedollar-SKILL-入口用-1.0.1.zip`** | **技能** | `vibedollar/SKILL.md` + `references/` + `scripts/` | 102,677 bytes |
-| **`vibedollar-EXPERT-入口用-1.0.1.zip`** | **专家** | `plugin.json` + `.mcp.json`（声明依赖 vibedollar MCP）+ `agents/vibedollar.md` + `avatars/expert.png`（512×512 正式插画）+ `skills/vibedollar/…` | 432,976 bytes |
-| **`vibedollar-CONNECTOR-入口用-1.0.1.zip`** | **连接器** | `connector-meta.json` + `mcp.json` + `token-schema.json` + `icon.svg` + `skills/` | 105,404 bytes |
+| **`vibedollar-SKILL-入口用-1.0.1.zip`** | **技能** | `vibedollar/SKILL.md` + `references/` + `scripts/` | 103,172 bytes |
+| **`vibedollar-EXPERT-入口用-1.0.1.zip`** | **专家** | `plugin.json` + `.mcp.json`（声明依赖 vibedollar MCP）+ `agents/vibedollar.md` + `avatars/expert.png`（512×512 正式插画）+ `skills/vibedollar/…` | 433,448 bytes |
+| **`vibedollar-CONNECTOR-入口用-1.0.1.zip`** | **连接器** | `connector-meta.json` + `mcp.json` + `token-schema.json` + `icon.svg` + `skills/` | 105,898 bytes |
 
 **命名规则**（2026-10-15 owner 定）—— **两个常量，刻意的差异**：
 
@@ -46,6 +46,10 @@
 
 路径：`publish/workbuddy-dist/`
 打包脚本：`publish/build_workbuddy_skill.py`（可重复运行，三种模式都产出）
+
+> ⚠️ **打包必须显式 `newline="\n"`**（2026-10-18 修）：Windows 上 `Path.write_text()` 默认
+> `newline=None` 会把 `\n` 翻成 `\r\n`，导致包内 `SKILL.md` 比源多出 ~978 字节（= 行数）。
+> 已给 8 处写入点全部加上，并有**逐字节**校验：三包 `SKILL.md` == 源重算值且 `CR=0`。
 
 ### ⭐ 专家包已声明 MCP 依赖（关键，缺了就成空壳）
 `vibedollar/.mcp.json` + `plugin.json` 的 `dependencies`：
