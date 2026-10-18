@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (56 个 — 按职责分组):
+工具面 (57 个 — 按职责分组):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -28,9 +28,11 @@
   目录面 1:     vibe_sub_search (全量目录按名称/简介检索 + 分页 — 体量以回执 total 为准; 2026-09-11 C1)
   账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
                 vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
-  社区画像 2:   **vibe_commenter_profile** (某人在哪些社区活跃: 我们库 + 档案两面 + 常驻/路过判定) /
+  社区画像 3:   **vibe_commenter_profile** (某人在哪些社区活跃: 我们库 + 档案两面 + 常驻/路过判定) /
                  **vibe_top_commenters** (社区头部评论者 = 该 sub 被赞最多的作者 + 代表作;
                  Reddit 的「前 1% 评论者」徽章拿不到 —— 那是 achievement, 不在评论字段里) /
+                 **vibe_sub_top_posts** (某 sub 的热帖榜: 按库里记录的 Reddit 赞数/评论数/时间排;
+                 赞数是**首次抓取快照**, 不是实时热榜 — 2026-10-18 客户实测缺口)
   账号养号 6:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
                   **vibe_warmup_subs** (养号社区清单: 梗图/猫狗/问答等无门槛高互动社区,
                   带我们实测的评论/发帖移除率; **与需求线索池独立**, 2026-09-23 owner) /
@@ -70,6 +72,8 @@
 2026-09-23 +vibe_top_commenters → 50 (社区头部评论者: 按真实赞数算的"前 1%"等价物; 徽章本身不在档案字段里);
 2026-09-23 +vibe_commenter_profile → 51 (作者画像: 在哪些 sub 活跃 + 常驻/路过判定);
    2026-09-24 +vibe_warmup_status → 52; +vibe_perf (服务性能打点/准入隔离, §3.43) → 53; +vibe_app_bootstrap (首屏聚合读, §3.44) → 54; +vibe_bundle (只读批量读, §3.44) → 55; +vibe_delivery (交付物 JSON/CSV 唯一真源, §3.45) → 56 (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来");
+   2026-10-18 +vibe_sub_top_posts → 57 (某 sub 热帖榜: 赞数本来就在 post_store.score, 缺的是
+                    "按 sub 排榜"的读面; 口径写在 docstring = **首次抓取快照**, 非实时热榜);
    ⚠️ 2026-09-21 **复核**: 实际 @mcp.tool() = **41** —— 上面这份流水从 09-14 的 37 起就没再对过,
    中间又加了 3 个没人计数。**手写计数必然漂**: 守卫 test_doc_contract_guards 1i 现在直接数
    decorator 与本行对比, 不一致就红。)
@@ -2935,6 +2939,12 @@ def vibe_leads(
     ⚠️ 列表记录数组的键 = `data.posts` —— 这是**同族列表工具的统一别名**:
     `vibe_delivered` 同时给 `data.posts` 与历史键 `data.delivered` (见其 docstring);
     `vibe_rejected` → `data.rejected`、`vibe_export_leads` → `data.leads` (历史命名)。
+
+    heat 字段 (2026-10-18, 客户实测: "看不到帖子的 upvote 数"): 每条还带
+    `heat_score` / `heat_comments` —— 这条帖在 Reddit 的赞数/评论数, 取自我们
+    **首次抓到它时**的快照 (服务端之后不刷新: 老帖基本定型、新帖偏低)。它**不是**
+    系统相关度 —— 本响应里的 `score` 才是系统 0-100 参考分 (`null` = 未预评分)。
+    要看某个 sub 按赞数排的整榜 → `vibe_sub_top_posts`。
     """
     key = _require_auth_pipeline(headers)
     src = "web" if str(source or "").strip().lower() == "web" else "agent"
@@ -3559,6 +3569,13 @@ def vibe_leads(
                     f"本批 {_n_prescored}/{len(posts_out)} 条候选含系统预评分(参考); "
                     "其余 score=null 表示未预评分。请统一用 vibe_submit_score 回传你的评分"),
                 "prescored_items": _n_prescored,
+                # 2026-10-18 (客户实测): 用户读遍文档也不知道帖子赞数在哪 —— `score` 被系统
+                #   相关度占用了名字, 真正红迪赞数在 heat_score/heat_comments, 且从没写进文档。
+                #   这里显式说清两者不同义 + 快照口径, 免得再把 heat_score 当成"又是系统分"。
+                "heat_note": ("heat_score / heat_comments = 这条帖在 Reddit 的赞数/评论数, "
+                              "取自我们**首次抓到它时**的快照 (之后不刷新: 老帖基本定型, "
+                              "新帖偏低); 它**不是**系统相关度 —— score 才是系统 0-100 参考分 "
+                              "(null = 未预评分)。要看某个 sub 按赞数排的整榜, 用 vibe_sub_top_posts"),
                 "skipped_no_body": n_skip_nobody,
                 # 2026-09-2x (严格盲测): limit 超档位会被夹到 max_results, 原来只体现在
                 #   count 上 —— 现在显式回显, 免得 agent 以为"库里没货"。
@@ -6586,6 +6603,52 @@ def vibe_top_commenters(
         d["style_corpus"] = _oa.style_corpus(_sub, fallback_subs=_fb)
     except Exception as e:  # noqa: BLE001
         d["style_corpus"] = {"error": str(e)[:120]}
+    return {"ok": True, "data": d}
+
+
+@mcp.tool()
+def vibe_sub_top_posts(
+    sub: str,
+    window_days: int = 90,
+    limit: int = 20,
+    sort: str = "score",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """**某社区的「热帖榜」** —— 按我们库里的 Reddit 赞数（或评论数/时间）排它的帖子。
+
+    存在由来 (2026-10-18, 客户实测): "vibedollar 拉不到某个 sub 的热帖榜"。赞数其实一直在库里
+    (`post_store.score` ← ArcticShift)，缺的是"按 sub 排榜"的读面 —— 之前只有养号用的
+    `vibe_warmup_threads`（按**评论数**排、且**被养号订阅门控**，订阅 cancelled 就返回空）。
+
+    参数:
+      sub          社区名（不带 r/）
+      window_days  只看最近 N 天（默认 90；**0 = 不限时间**，看老库全量）
+      limit        返回条数（默认 20，上限 100）
+      sort         `score`（赞数，默认）/ `comments`（评论数）/ `new`（时间倒序）
+
+    返回: `items[]`（post_id / title / author / url / score / comments /
+    created_utc / age_h / seen_at）+ `corpus_posts`（该 sub 在库里的帖数，榜的"底"有多厚）
+    + `undated_posts`（老数据无时间戳的行数）。
+
+    ⚠️ **口径（务必转述给用户）**: `score` / `comments` 是**首次抓到该帖时的快照**，
+    服务端之后**不刷新** —— 对已经热起来的老帖误差小，对刚发出来还在涨的新帖偏低。
+    它是"**历史热度**"，不是实时热榜；也**不是**系统相关度分（那个在 `vibe_leads` 的
+    `score` / `heat_score` 是这里的赞数快照，两者同名不同义）。
+
+    用途: ①判断某个社区值不值得投入（榜上帖子多少赞）②挑"有流量"的帖去回
+    （配合 `vibe_outreach_advice`）③学这个社区什么话题被认可（配合 `vibe_top_commenters`）。
+    边界: 只给公开事实，不判断该不该联系、不代发。
+    """
+    _require_auth_read(headers)
+    _ensure_schema()
+    from vibedollar_v2.pipeline import post_store as _ps
+    d = _ps.top_posts(norm_sub(sub), window_days=window_days, limit=limit, sort=sort)
+    if d.get("error"):
+        return _err(d["error"], "pass the subreddit name without r/, "
+                               "sort=score|comments|new, window_days=0 for all time")
+    if not d.get("items"):
+        d["hint"] = ("这个 sub 在库里没有该时间窗内的帖 —— 先用 vibe_sub_list_update "
+                     "把它加进清单让服务端取货, 或把 window_days 调大 / 设 0")
     return {"ok": True, "data": d}
 
 

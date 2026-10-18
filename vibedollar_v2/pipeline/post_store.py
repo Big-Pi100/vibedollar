@@ -1310,6 +1310,105 @@ def catalog_top_heat(n: int = 500) -> list[dict]:
         c.close()
 
 
+TOP_POSTS_MAX_LIMIT = 100
+
+
+def top_posts(sub: str, window_days: int = 90, limit: int = 20,
+              sort: str = "score") -> dict:
+    """某 sub 的**热帖榜** (2026-10-18): 按我们在 post_store 里记的 Reddit 赞数排。
+
+    存在由来 (clientele 实测): "vibedollar 拉不到某个 sub 的热帖榜"。其实赞数一直在库里
+    (`post_store.score` ← ArcticShift 的 `score`), 只是从来没有"按 sub 排榜"的读面 ——
+    之前只有养号用的 `vibe_warmup_threads`(按评论数、且被养号订阅门控)。
+
+    ⚠️ **口径 (必须随结果一起说给调用方)** —— `score` 是**首次入库时的快照**:
+    `upsert_posts` 用 `INSERT OR IGNORE` (PG 侧归一成 `ON CONFLICT DO NOTHING`),
+    且全仓**没有任何一处 UPDATE post_store.score**。对早已热起来的老帖误差很小
+    (抓到时已定型), 对刚发出来还在涨的新帖会偏低。它**不是**系统相关度分 ——
+    那在 `lead_pool.score` (0-100, 0=未预评分哨兵), 两者同名不同义。
+
+    sort: score(赞数, 默认) / comments(评论数) / new(时间倒序)。
+    window_days=0 = 不限时间 (老库全量)。limit 上限 100。
+    """
+    s = norm_sub(sub)
+    if not s:
+        return {"error": "sub 不能为空"}
+    sort = (sort or "score").strip().lower()
+    if sort not in ("score", "comments", "new"):
+        return {"error": "sort 只能是 score / comments / new"}
+    try:
+        lim = max(1, min(int(limit or 20), TOP_POSTS_MAX_LIMIT))
+    except (TypeError, ValueError):
+        lim = 20
+    try:
+        wd = int(window_days if window_days is not None else 90)
+    except (TypeError, ValueError):
+        wd = 90
+    wd = max(0, min(wd, 3650))
+
+    order = {
+        "score": "score DESC, comments_count DESC, created_utc DESC",
+        "comments": "comments_count DESC, score DESC, created_utc DESC",
+        "new": "created_utc DESC",
+    }[sort]
+
+    now = int(time.time())
+    cutoff = (now - wd * 86400) if wd else 0
+    ph = "%s" if is_pg() else "?"
+    names = ("post_id", "sub", "title", "author", "url", "score",
+             "comments_count", "created_utc", "fetched_at")
+    args: list = [s]
+    where = [f"LOWER(sub) = LOWER({ph})"]
+    if cutoff:
+        where.append(f"created_utc >= {ph}")
+        args.append(cutoff)
+    w = " AND ".join(where)
+
+    c = _conn()
+    try:
+        # 同一 sub 的语料体量 / 最新时间 / 无时间戳行 —— 让调用方知道这个榜的"底"有多厚
+        st = c.execute(
+            "SELECT COUNT(*), MAX(created_utc), "
+            "SUM(CASE WHEN created_utc IS NULL OR created_utc <= 0 THEN 1 ELSE 0 END) "
+            f"FROM post_store WHERE LOWER(sub) = LOWER({ph})", (s,)).fetchone()
+        all_n = int(st[0] or 0)
+        newest = int(st[1] or 0)
+        undated = int(st[2] or 0)
+        rows = c.execute(
+            f"SELECT {', '.join(names)} FROM post_store WHERE {w} "
+            f"ORDER BY {order} LIMIT {ph}", tuple(args + [lim])).fetchall()
+    finally:
+        c.close()
+
+    items = []
+    for r in rows:
+        try:
+            d = dict(r)
+        except (TypeError, ValueError):
+            d = dict(zip(names, r))
+        cu = int(d.get("created_utc") or 0)
+        items.append({
+            "post_id": str(d.get("post_id") or ""),
+            "title": str(d.get("title") or "")[:300],
+            "author": str(d.get("author") or ""),
+            "url": str(d.get("url") or ""),
+            "score": int(d.get("score") or 0),
+            "comments": int(d.get("comments_count") or 0),
+            "created_utc": cu,
+            "age_h": round((now - cu) / 3600.0, 1) if cu > 0 else None,
+            "seen_at": str(d.get("fetched_at") or ""),
+        })
+    return {
+        "sub": s, "window_days": wd, "sort": sort, "returned": len(items),
+        "corpus_posts": all_n, "undated_posts": undated, "newest_utc": newest,
+        "items": items,
+        "note": ("score/comments 是我们在**首次抓到这条帖时**记下的 Reddit 赞数/评论数 —— "
+                 "服务端之后不再刷新 (老帖基本定型, 新帖会偏低), 排序请当"
+                 "\"历史热度\"看, 不要当实时热榜。系统相关度分是另一个字段 "
+                 "(lead_pool.score / vibe_leads 的 score), 与这里无关。"),
+    }
+
+
 def desc_short(text, limit: int = 300) -> str:
     """简介压成一行 (2026-09-11 C1): 去换行 + 截断 — 给 agent/app 展示用。"""
     if not text:

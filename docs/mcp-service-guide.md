@@ -106,7 +106,7 @@ vibe_get_delivered(lead_id)                     # 取相关线索完整正文 �
 
 ---
 
-## 三、工具清单（31 个）
+## 三、工具清单（本页列 31 个核心/常用；在役工具以 `tools/list` 为准 —— 编写时 57 个）
 
 ### 3.1 核心工具（16）
 
@@ -141,6 +141,7 @@ vibe_get_delivered(lead_id)                     # 取相关线索完整正文 �
 | `vibe_sub_catalog` | `query="", limit=25` | 定清单前的候选 sub（A 有货面 / B·C 名录候选） | 免费 |
 | `vibe_sub_search` | `query="", offset=0, limit=25, sort="subscribers"` | 全量目录检索（体量以回执 `total` 为准，按**名称或简介**；返回简介/订阅数/近 90 天帖/在池状态/是否已被订阅引用）—— 2026-09-11 新增 | 免费 |
 | `vibe_sub_corpus` | `sub, cursor="", limit=200, include_body=False, order="new"` | **逐贴全量扫描某个 sub 的本地语料**（`post_store`）—— 「高精度人群 sub → 全量扫贴 → agent 自己提炼 kw」的入口。**服务端零语义**：只按 `created_utc` 确定性翻页（游标可续、不重不漏），不筛选 / 不排序语义 / 不抽词 / 不打分；`include_body` 默认 False（标题才是人们陈述需求的地方）。实测 `r/alphaandbetausers` 3417 帖 = 7 次调用 / 15 秒 —— 2026-09-21 新增 | 免费 |
+| `vibe_sub_top_posts` | `sub, window_days=90, limit=20, sort="score"` | **某社区热帖榜**：按库里记录的 Reddit **赞数**（`score`）/ 评论数（`comments`）/ 时间（`new`）排该 sub 的帖子，`window_days=0` 不限时间（2026-10-18）。⚠️ 赞数/评论数是**首次抓取时的快照**（服务端之后不刷新）—— 老帖基本定型、新帖偏低，属"历史热度"而非实时榜；也**不是**系统相关度分（那在 `vibe_leads` 的 `score`，赞数快照在同响应的 `heat_score`）。返回还带 `corpus_posts`（该 sub 在库里的帖数）——榜的"底"有多厚，一眼可见 | 免费 |
 | `vibe_pair_exclude` | `subscription_id, kw, sub, mode(list/add/remove), note` | **声明「这个词, 但不要在那个 sub」—— (词 × sub) 排除格**（2026-09-21）。由来: 搜索面是 (词表 × 清单) 的**笛卡尔积**, 而质量信号是 per (词, sub) —— 实测**同一个词能在一个 sub 95%、在另一个 sub 0%**。**服务端只执行不决策**: 证据在 `todo.supply.stats.pairs` 的 `hint`(配对问题 / 词面问题 / sub 问题), 排除格由**调用方声明**, 服务端绝不按阈值自动停捞。`add`/`remove` 走写桶, **`mode=list` 是纯读**; 撤销是软删(留痕); 生效点在 `product_match` 入池前(**写 scored_posts 之前**, 所以撤销后这些帖还能被重新考虑), 回执带 `excluded_pairs_skipped` | 免费 |
 | ~~`vibe_search_probe`~~ | **2026-09-11 下线** | 原"池外定向搜索探测"—— 它是一次**绕过统一拉取面的同步拉取**（≤5 sub × 7 天帖+评）。替代：`vibe_sub_search`/`vibe_sub_catalog` 找 sub → `vibe_sub_list_update` 加清单 → 服务端排队取货 → 下一轮看 `vibe_keywords` 命中统计 | — |
 | `vibe_keywords` | `subscription_id, status="all"` | 词表 + 命中统计（query/hit/pooled/avg_score/source） | 免费 |

@@ -1865,9 +1865,13 @@ def t_warmup_pause_resume():
     ck("def vibe_warmup_status(" in mcp and "_ws.set_enabled(key, bool(enabled))" in mcp
        and "暂停不等于取消" in mcp,
        "1bc.b 工具 vibe_warmup_status 在役 + 回执说清「暂停不等于取消」")
-    ck("工具面 (56 个" in mcp and "+vibe_warmup_status → 52" in mcp and "+vibe_perf" in mcp
+    _hdr = re.search(r"工具面 \((\d+) 个", mcp)
+    _live_n = len(re.findall(r"(?m)^@mcp\.tool\(\)\s*$", mcp))
+    ck(bool(_hdr) and int(_hdr.group(1)) == _live_n
+       and "+vibe_warmup_status → 52" in mcp and "+vibe_perf" in mcp
        and "+vibe_app_bootstrap" in mcp and "+vibe_bundle" in mcp and "+vibe_delivery" in mcp,
-       "1bc.c 工具计数 52 → 53 (vibe_perf: 性能打点 + 准入隔离 §3.43; 表头 + 流水都要记, 守卫 1i 直接数 decorator)")
+       "1bc.c 工具计数与表头一致 (2026-10-18: 不再写死版本号 —— 写死必然随下个工具变红, "
+       "意图是「表头+流水都记账」, 计数正确性由 1i.a 数 decorator 兜底)")
     js = src("site/js/app.js")
     ck("vibe_warmup_status" in js and "wu-toggle" in js and "WU_STATE.paused" in js,
        "1bc.d 养号面板: 暂停/恢复按钮 + 暂停态渲染 (服务端 paused:true 时不装作有货)")
