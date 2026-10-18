@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "bd1881d6d47dc9c4613c63ba07458a68",
+   "md5": "f9d945df2354cadb13af3744a38a43fd",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -20,7 +20,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/v3_scheduler.py",
    "repo": "vibedollar_v2/v3_scheduler.py",
-   "md5": "3b1c50f1542cfcb95bf7bad4990af7bd",
+   "md5": "9c2e9576e1bc63942b8eb76462e00ea5",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -140,7 +140,7 @@
   {
    "live": "/opt/vibedollar/publish/vibedollar-skill/SKILL.md",
    "repo": "publish/vibedollar-skill/SKILL.md",
-   "md5": "00e84a5cb7278a083048928eb0a45a06",
+   "md5": "4115023af753677f5b247911c15e55a6",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -148,7 +148,7 @@
   {
    "live": "/opt/vibedollar/publish/vibedollar-skill/SKILL.zh-CN.md",
    "repo": "publish/vibedollar-skill/SKILL.zh-CN.md",
-   "md5": "6df23b1f61dd0cda04c6504b1cd22301",
+   "md5": "1c6ffcb077977856940b207a659dd1b8",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
