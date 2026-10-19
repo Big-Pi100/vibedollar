@@ -4,12 +4,12 @@
 
 工具面 (58 个 — 按职责分组，2026-10-19 精简中):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
-                  vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
-  订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
+                  vibe_balance / vibe_set_notify / (cancel 走支付平台) [vibe_mark_leads 已并入 vibe_leads(mark=)]
+  订阅-线索:    vibe_subscribe / vibe_unsubscribe [旧名，已并入 subscribe(action=cancel)] / vibe_leads(领取+回收+导出+标记 四合一) /
                   vibe_score (评分回传 + 分歧查看/回应) / vibe_delivered (列表 + 单条详情) [旧名 vibe_submit_score / vibe_score_discuss / vibe_get_delivered 已合并]
-  误杀回收 3:   vibe_rejected(+include_body 列表去正文) / vibe_rejected_body(详情按需取) /
+  误杀回收:     vibe_rejected / vibe_rejected_body [旧名，均已并入 vibe_leads(status="rejected")] /
                   vibe_recover_lead        (2026-09-05 回收闭环; 09-06 A 首拉提速)
-  数据导出 1:   vibe_export_leads (2026-09-08 客户数据导出 — delivered/rejected/new)
+  数据导出:     vibe_export_leads [旧名，已并入 vibe_leads(format="export")]
   词表管理 4:   vibe_keywords / vibe_keyword_add(source manual|auto, +note) /
                   vibe_keyword_add_batch (批量 — 编排器/营销逐条→1 次, 限流窗友好, +note) /
                   vibe_keyword_remove(force 编排器停 auto, +note)   (2026-09-05 编排器)
@@ -1938,6 +1938,21 @@ def vibe_mark_leads(
     outcome: str,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    """【已合并 2026-10-19】改用 vibe_leads(mark=[...])。
+
+    outcome: valid / invalid / contacted。传 mark=[{"lead_id": 1, "outcome": "valid"}]。
+    回执仍带触达阶段进度（已发/存活/被删/有人回/回复率 + 还剩多少没标）。
+    """
+    return _moved("vibe_mark_leads", "vibe_leads",
+                  {"mark": [{"lead_id": i, "outcome": outcome} for i in (lead_ids or [])]})
+
+
+
+def _mark_leads_impl(
+    lead_ids: list[int],
+    outcome: str,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """标记线索结果 (北极星"有效线索率"数据源)。
 
     outcome: valid (有效/行动) | invalid (无效) | contacted (已触达)
@@ -3019,10 +3034,15 @@ def _loop_log(event: str, ok: bool, product: str, detail: str) -> None:
 
 @mcp.tool()
 def vibe_leads(
-    subscription_id: int,
+    subscription_id: int = 0,
+    status: str = "new",
     limit: int = 20,
+    offset: int = 0,
     source: str = "agent",
     peek: bool = False,
+    include_body: bool = True,
+    format: str = "",
+    mark: "list[dict] | None" = None,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """领取订阅线索 — 秒回已积累的潜在客户线索。
@@ -3062,6 +3082,27 @@ def vibe_leads(
     (`null` = 未预评分)。要看某个 sub 按赞数排的整榜 → `vibe_sub_top_posts`
     (要现在准的数就传 `refresh=true`)。
     """
+
+    # ── 2026-10-19: 线索域合并（原 vibe_rejected / vibe_export_leads /
+    #   vibe_rejected_body / vibe_mark_leads 四个工具）。分发放在 peek 之前、**计费路径之前**
+    #   —— 顺序很重要：写操作和"看回收/导出"优先，最后才落到 peek 和真实领取（计费）。
+    if mark:
+        return _mark_leads_impl(mark, headers=headers)
+    _fmt = (format or "").strip().lower()
+    if _fmt:
+        if _fmt != "export":
+            return _err("format 只支持 'export'（留空 = 正常领取）",
+                        "pass format='export' or omit it")
+        return _export_leads_impl(subscription_id, status=status, limit=limit,
+                                  offset=offset, include_body=include_body, headers=headers)
+    _st = (status or "new").strip().lower()
+    if _st == "rejected":
+        return _rejected_impl(subscription_id, limit=limit, offset=offset,
+                              include_body=include_body, headers=headers)
+    if _st != "new":
+        return _err("status 只支持 'new' 或 'rejected'，收到 %r" % status,
+                    "pass status='new' (default) or 'rejected'")
+
     key = _require_auth_pipeline(headers)
     src = "web" if str(source or "").strip().lower() == "web" else "agent"
     conn = _init_db()
@@ -4608,6 +4649,24 @@ def vibe_rejected(
     include_body: bool = True,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    """【已合并 2026-10-19】改用 vibe_leads(status="rejected", ...)。
+
+    回收列表（被引擎判不相关），带引擎评分理由/分数；include_body 控制是否带正文。
+    ⚠️ 返回键名变了：原来是 `data.rejected`，合并后统一在 `items[]` 里（与 vibe_leads 一致）。
+    """
+    return _moved("vibe_rejected", "vibe_leads",
+                  {"status": "rejected", "subscription_id": subscription_id,
+                   "limit": limit, "offset": offset, "include_body": include_body})
+
+
+
+def _rejected_impl(
+    subscription_id: int = 0,
+    limit: int = 100,
+    offset: int = 0,
+    include_body: bool = True,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """回收列表 (2026-09-06 管道持久化): 列出被引擎判不相关 (rejected)
     的候选 — 含引擎评分理由/分数, 供人工复核后 vibe_recover_lead 恢复。
 
@@ -4679,6 +4738,20 @@ def vibe_rejected_body(
     lead_id: int,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    """【已合并 2026-10-19】改用 vibe_leads(status="rejected", include_body=True)。
+
+    回收列表默认就带正文，不需要再按 id 单独取一条。
+    """
+    return _moved("vibe_rejected_body", "vibe_leads",
+                  {"status": "rejected", "include_body": True, "limit": 100},
+                  "需要单条时在返回的 items 里按 id 找")
+
+
+
+def _rejected_body_impl(
+    lead_id: int,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """回收候选详情正文 (2026-09-06 A): 列表去正文后按需取单条全文。
 
     lead_id: 回收列表条目 id (vibe_rejected 返回)。仅限归属自己的
@@ -4702,6 +4775,26 @@ def vibe_rejected_body(
 
 @mcp.tool()
 def vibe_export_leads(
+    subscription_id: int = 0,
+    status: str = "delivered",
+    limit: int = 200,
+    offset: int = 0,
+    include_body: bool = False,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_leads(format="export", ...)。
+
+    导出客户数据（纯查询零 LLM，服务端只统计返回）。
+    ⚠️ 返回键名变了：原来是 `data.leads`，合并后统一在 `items[]` 里（与 vibe_leads 一致）。
+    """
+    return _moved("vibe_export_leads", "vibe_leads",
+                  {"format": "export", "subscription_id": subscription_id,
+                   "status": status, "limit": limit, "offset": offset,
+                   "include_body": include_body})
+
+
+
+def _export_leads_impl(
     subscription_id: int = 0,
     status: str = "delivered",
     limit: int = 200,
