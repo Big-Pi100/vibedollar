@@ -1,6 +1,6 @@
 # MCP 工具面精简方案（58 → 19，含下线养号）
 
-> 状态：**设计稿，未改任何代码**。基线：`vibedollar_v2/mcp_server.py`（8,478 行，58 个 `@mcp.tool`）。
+> 状态：**§4.6 养号下线已完整执行（七步，见 4.6.6）**；§三 的「58 → 19 工具合并」**尚未开始**，仍是设计稿。基线：`vibedollar_v2/mcp_server.py`（8,478 行，58 个 `@mcp.tool`）。
 > 目标：让 agent 能一次选对工具，让用户看得懂我们提供什么。
 
 ---
@@ -576,6 +576,39 @@ AND COALESCE(track_type, 'outreach') = 'outreach'
 | 看社区里什么内容被认可 | `vibe_sub_posts(order="score")` + `vibe_community(kind="commenters")` |
 
 **我们不再替用户生成养号内容**——这正是 owner 指出的方向错误。
+
+### 4.6.6 执行记录（2026-10-19 完成，七步全部落地）
+
+| 步 | 内容 | 提交 | 线上验证 |
+|---|---|---|---|
+| ① | 停取货（`product_match`） | `15fedfc` | `run_product_pipeline` 返回 `skipped: warmup_retired` |
+| ② | 领取加 `track_type` 过滤（`lead_order.claim_sql`） | `15fedfc` | 养号订阅 430 可领条数 **2,639 → 0** |
+| ③ | 7 个工具变 `_retired` stub | `52f1670` | 线上 `_retired(` 8 处（1 定义 + 7 调用） |
+| ④ | 35 条订阅改 `cancelled` | 线上 UPDATE 34 | 改后 35 条全 cancelled |
+| ⑤ | 删 4 个代码模块 | `c24ad1a` | 线上移到 `backup/warmup_removed_*/`，服务正常 |
+| ⑥ | 文案（skill 包 + 前端隐藏） | `962865e` / `bcae63f` / `3a4a99e` | 公网 JS 含过滤逻辑，`?v=20261019a` |
+| ⑦ | AOCI 同步 | `32d6a00` | 109 条，`stage=aligned complete=true` |
+
+**过程中的关键发现（都已修复）**
+
+1. **`lead_order` 的 `track_type` 只是返回列、WHERE 里从没过滤** —— 不加过滤，存量 9.2 万条养号帖会混进正常线索领取，用户花钱领到的是养号社区的梗图帖。这是本次最危险的一处。
+2. **`warmup_sub.ensure(key, conn)` 每次调 `vibe_subs` 都会幂等创建/激活养号订阅** —— 不删它，刚置 cancelled 的 35 条会被重新拉起来。
+3. **`_corpus_size_order` 借住在 `warmup.py`** —— 它是通用的"按评论语料量排序"，被 `outreach_advice` 用着，删模块前必须先拆迁。
+4. **我误删了 5 个工具**（`commenter_profile` / `top_commenters` / `sub_top_posts` / `post_body` / `warmup_subs`）—— 非贪婪正则在 CRLF 文件里吃过头，靠 `1i.a` 守卫（表头数 vs 装饰器数）发现，已从 HEAD 插回。
+
+**线上终态**
+
+```
+mcp-server + v3-backend   active
+MCP 握手                   200
+8769                       单实例
+养号订阅                   35 条全 cancelled
+存量 92,255 行             保留（占 0.38%），但被过滤挡住
+AOCI                       109 条（原 113），12,273 tokens
+```
+
+**遗留（B 方案，本轮未做）**：`app.js` 59 处 / `app-texts.js` 34 处 / `app.html` 4 处前端养号逻辑保留，
+只是入口被过滤隐藏。等回滚窗口过了再彻底删。
 
 ## 五、兼容策略：**旧名不保留，直接报错**（2026-10-19 owner 定调）
 
