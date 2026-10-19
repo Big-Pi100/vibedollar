@@ -171,21 +171,34 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 | `vibe_score` | 回传评分；`discuss=True` 看分歧 |
 | `vibe_recover_lead` | 恢复被误滤候选（保持独立：一次改状态的写操作） |
 
-### 词表（2）
+### 词表（1）
 
 | 工具 | 说明 |
 |---|---|
-| `vibe_keywords` | 当前词表；`history=True` 看变更历史 |
-| `vibe_keyword_edit` | `action="add" | "remove" | "exclude_pair"`；`items=[...]` 天然支持批量 |
+| `vibe_keyword_edit` | `action="add" | "remove" | "exclude_pair" | "log_opt"`；**只保留批量入口** `items=[...]`，加一个词就是 `items=["词"]` |
 
-### 内容探索（4）
+> **为什么不保留 `vibe_keyword_add` / `_add_batch` / `_remove`**（2026-10-19 owner 定调）：
+> 调用方全是 agent，不存在"必须单条手动"的场景；单条只是批量的 `n=1`。
+> 一个入口 = 一份校验 = 一处限流，不会出现"加单个漏了去重、批量没走审计"的分叉。
+>
+> 读面合并进 `vibe_keywords`（词表 + `history=True` 变更史）——**读**只有一处，**写**只有一处。
+
+### 内容探索（2）
 
 | 工具 | 说明 |
 |---|---|
-| `vibe_sub_top_posts` | 热帖榜（不变） |
-| `vibe_sub_corpus` | 逐贴扫语料（不变） |
-| `vibe_post_body` | 单帖正文（不变） |
-| `vibe_community` | `kind="commenters" | "profile" | "safety"`（合并三个读面） |
+| `vibe_sub_top_posts` | 某社区热帖榜，**默认返回全字段（含正文）** |
+| `vibe_sub_corpus` | 逐贴扫某 sub 语料，**默认返回全字段（含正文）** |
+
+> **删除 `vibe_post_body`**（2026-10-19 owner 定调）：它存在的唯一理由是"上面两个工具
+> 默认不带正文，补读要按 id 直取"。既然拉取时就已经带了正文，这个补读工具就没有场景了。
+>
+> **不再用 `include_body` 参数区分**：能一次给全就给全，不让调用方猜"要不要正文"。
+> 需要控制体积用 `limit`（条数），不用"砍字段"。
+>
+> `vibe_community(kind="commenters"|"profile"|"safety")` 保留在内容探索域，共 3 个工具。
+
+**合计修正**：4+3+4+1+3+1+1+3 = **20 业务** + 1 内部 = **21**
 
 ### 养号（1）
 
@@ -239,8 +252,7 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 | `vibe_get_delivered` | `vibe_delivered(lead_id=)` |
 | `vibe_submit_score` | `vibe_score(scores=[...])` |
 | `vibe_score_discuss` | `vibe_score(discuss=True)` |
-| `vibe_keyword_add` | `vibe_keyword_edit(action="add", items=[...])` |
-| `vibe_keyword_add_batch` | `vibe_keyword_edit(action="add", items=[...])` |
+| `vibe_keyword_add` / `vibe_keyword_add_batch` | `vibe_keyword_edit(action="add", items=[...])`（单条 = `items=["词"]`） |
 | `vibe_keyword_remove` | `vibe_keyword_edit(action="remove", items=[...])` |
 | `vibe_kw_history` | `vibe_keywords(history=True)` |
 | `vibe_pair_exclude` | `vibe_keyword_edit(action="exclude_pair")` |
@@ -265,7 +277,8 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 | `vibe_supply_status` | `vibe_doctor(what="supply")` |
 | `vibe_pool_purge` | `vibe_doctor(what="purge")` |
 | `vibe_opt_log` | `vibe_keyword_edit(action="log_opt", outcome=, reason=, n_new_kw=)` —— **保留能力**：skill 包的 kw_mine / kw_opt 工作流依赖它记账 |
-| 其余（`vibe_leads` / `vibe_delivered` / `vibe_keywords` / `vibe_sub_top_posts` / `vibe_sub_corpus` / `vibe_post_body` / `vibe_register` / `vibe_balance` / `vibe_set_notify` / `vibe_subscribe` / `vibe_recover_lead` / `vibe_app_bootstrap` / `vibe_bundle` / `vibe_delivery`） | 保留原名 |
+| `vibe_post_body` | **删除**（正文已在拉取结果里；只有 post_id 想单取的场景由 `vibe_sub_corpus(post_id=)` 兜底，见 §7.5） |
+| 其余（`vibe_leads` / `vibe_delivered` / `vibe_keywords` / `vibe_sub_top_posts` / `vibe_sub_corpus` / `vibe_register` / `vibe_balance` / `vibe_set_notify` / `vibe_subscribe` / `vibe_recover_lead` / `vibe_app_bootstrap` / `vibe_bundle` / `vibe_delivery`） | 保留原名 |
 
 ---
 
@@ -431,6 +444,69 @@ vibe_keyword_edit(action="add" | "remove", items=[...])
 需单独出方案并同步改这一句 + `mcp_server.py` 里 19 处「免费」文案。
 
 ---
+
+## 七点五、内容拉取的计费与体积（2026-10-19 owner 定调，新增条款）
+
+> owner 原话：「`vibe_sub_top_posts` 和 `vibe_sub_corpus` 直接带 body 并计费，
+> 不要单独的 `vibe_post_body`。所有获取帖子的动作都返回全字段给用户。」
+> 「不用回传是否相关，只要拉取就计费。」
+
+### 7.5.1 计费口径
+
+| 项 | 规则 |
+|---|---|
+| **触发点** | 拉取动作本身（不依赖 `vibe_submit_score` 之类的相关性回传） |
+| **计费单位** | **按条去重** |
+| **去重依据** | `delivered_log` 唯一索引 `(api_key, url)` —— 同一个帖第二次拉**不重复计费** |
+| **共用配额** | 与线索领取共用月配额（Free 1,000 / Starter 3,000 每日交付上限同口径） |
+| **不覆盖** | `vibe_sub_catalog`（目录检索）、`vibe_sub_info`（安全数据）—— 不含帖子正文，不计费 |
+
+按条去重的好处：**时间窗口重叠导致同一条帖出现在两次拉取里，不会被扣两次**；
+翻页拉同一批也不会重复扣。这和现有「重复查看免费」的承诺是同一条逻辑。
+
+### 7.5.2 体积约束（不砍字段，只限条数）
+
+一条帖全字段（含正文 + 评论数 + 作者 + 时间）约 4–8 KB。100 条 ≈ 400–800 KB。
+
+| 约束 | 值 | 理由 |
+|---|---|---|
+| `limit` 默认 | **20** | 一次往返拿够用的一屏，不炸 agent 上下文 |
+| `limit` 上限 | **100** | 硬阀，超了回显 `limit_clamped` |
+| `body_max_chars` | 4000（默认） | 超长正文截断并标 `body_truncated` |
+| 单次响应目标 | ≤ 800 KB | 超过就建议调用方用 `offset` 翻页 |
+
+**原则**：控制体积用**条数**，不用"砍字段"。字段要么全给，要么不给——不让调用方猜。
+
+### 7.5.3 `vibe_post_body` 删除后的唯一兜底
+
+只有 `post_id`、不知道它在哪个 sub 时，用：
+
+```
+vibe_sub_corpus(post_id="abc123")   # 单条直取，同样返回全字段、同样计费
+```
+
+**注意**：这是同一工具的重载形态，不是新工具。若 owner 认为"只有 post_id"这个场景
+根本不该存在（agent 都是从榜/语料里拿 id），那连这个重载都可以不做。
+
+### 7.5.4 与现有定价承诺的冲突（必须同步改）
+
+`site/pricing.html` 现在写着：
+
+> 线索在你首次领取时计费（评分、重复查看、导出免费）
+
+**这句在内容拉取计费后不再成立**。建议改为：
+
+> 线索在你首次领取时计费；内容拉取按条计费（同一个帖重复拉免费）。
+> 评分、查看自己已领取的线索、导出始终免费。
+
+同时 `mcp_server.py` 里 **19 处「免费」**文案要逐个核对——其中
+`vibe_sub_top_posts` / `vibe_sub_corpus` 的 docstring 现在写着
+「`include_body` **免费**，与 `vibe_sub_corpus` 一致」，这句必须删掉并改成计费说明。
+
+### 7.5.5 对外文案的红线（仍然适用）
+
+计费说明可以写清楚"按条计费、重复拉免费"，
+**不得**写我们怎么算相关度、用了什么词表/阈值、数据从哪个上游来（隧道/节点也不行）。
 
 ## 八、实施计划
 
