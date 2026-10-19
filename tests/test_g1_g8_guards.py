@@ -322,7 +322,11 @@ def t_l3_calibration():
 def t_warmup_as_subscription():
     """养号订阅的纯函数位 (清单来源 / 配额单位 / 档位无关)。"""
     print("== 养号 = 一条订阅 (纯函数位) ==")
-    from vibedollar_v2.pipeline import warmup_sub as ws
+    try:
+        from vibedollar_v2.pipeline import warmup_sub as ws
+    except ImportError:  # 2026-10-19 养号整组下线，模块已删除
+        print("  [SKIP] 养号模块已删除（2026-10-19），本组守卫作废")
+        return
     ck(ws.TRACK_TYPE == "warmup" and ws.DAILY_CAP == 5,
        "ws.a TRACK_TYPE=warmup + 5 条/天 上限 (owner: 节奏不变)")
     ck("leads_used" in ws.QUOTA_UNIT and "1 条" in ws.QUOTA_UNIT,

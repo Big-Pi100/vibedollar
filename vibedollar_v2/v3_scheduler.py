@@ -313,7 +313,7 @@ def run_fresh_post_subs(cfg) -> dict:
             "JOIN post_store p ON lower(p.sub) = lower(psl.sub) "
             # 2026-09-24 (养号归一化深度 2): 养号订阅也要吃这条腿 —— 它 product_id=0, 靠
             #   track_type 识别; 养号帖同样"越新越值钱"(刚发的帖最容易拿到赞)。
-            "WHERE ps.status='active' AND (ps.product_id > 0 OR ps.track_type='warmup') "
+            "WHERE ps.status='active' AND ps.product_id > 0 "
             "  AND COALESCE(p.created_utc, 0) >= ? "
             "  AND (COALESCE(ps.last_run_at, '') = '' OR ps.last_run_at <= ?) "
             "LIMIT ?",
@@ -1263,17 +1263,6 @@ def scheduler_loop():
                           f"新入库 {_rp.get('new')} 条")
                 except Exception as _rpe:  # noqa: BLE001 — 复采失败不影响监控
                     print(f"[v3-scheduler] monitor: 参考池复采跳过 ({str(_rpe)[:60]})")
-                # 2026-09-23 (owner: "养号的帖子发出去会监控效果吗? 和触达那样"): 养号评论的
-                #   效果复查 —— 存活 / 赞数(≈karma) / 有人回, 每 6 小时一轮, 最近 7 天。
-                _wu = {}
-                try:
-                    from vibedollar_v2.pipeline import warmup as _wum
-                    _wu = _wum.recheck_logged()
-                    print(f"[v3-scheduler] monitor: 养号复查 {_wu.get('checked', 0)} 条 "
-                          f"(存活 {_wu.get('alive', 0)} / 被删 {_wu.get('removed', 0)} / "
-                          f"赞 {_wu.get('score_sum', 0)})")
-                except Exception as _wue:  # noqa: BLE001 — 养号复查失败不影响监控
-                    print(f"[v3-scheduler] monitor: 养号复查跳过 ({str(_wue)[:60]})")
                 run_log.log("monitor", True,
                             f"users={_dr.get('users')} fetched={_fetched} wrote={_wrote} "
                             f"claims={_cl.get('claims', 0)} resolved={_cl.get('resolved', 0)} "

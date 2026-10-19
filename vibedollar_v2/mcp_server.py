@@ -4375,13 +4375,12 @@ def vibe_list_subs(
         if not row:
             return _err("invalid API key: 请检查 Authorization header 是否正确，或调用 vibe_recover_key 找回（验证码发送到注册邮箱）", "check the Authorization header or use vibe_recover_key to get a new key")
 
-        # 2026-09-24 (owner: "把养号真正的和订阅功能归一化, 将养号作为一个订阅"): **默认开** ——
-        #   每个账号都保证有一条 track_type='warmup' 的订阅 (幂等), 于是它天然出现在左侧栏里。
-        from vibedollar_v2.pipeline import warmup_sub as _ws
-        _ws.ensure(key, conn)
-        # 2026-09-24 (owner: "让养号值不值一眼可见"): 养号行带**效果** (存活率/累计赞/最好的几条) ——
-        #   侧栏就能看到"有没有在涨 karma", 不用点进去。
-        _wsum = _ws.summary(key, conn=conn, with_effect=True)
+        # 2026-10-19: 养号功能整组下线（docs/mcp-tool-consolidation-plan-20261019.md §4.6）。
+        #   ⚠️ 原来这里调 warmup_sub.ensure(key, conn) —— 它**每次调用本接口都会幂等
+        #   创建/激活一条 track_type='warmup' 的订阅**。养号下线后必须删掉，
+        #   否则会把已置为 cancelled 的养号订阅重新拉起来。
+        #   同时不再计算养号摘要（_wsum）；track_type 字段保留给前端判断面板，
+        #   但 warmup 摘要恒为 None。
         subs = conn.execute(
             "SELECT id, product, status, created_at, last_run_at, last_run_n, total_leads, "
             "sd_json, COALESCE(track_type,'') FROM product_subs WHERE api_key=? ORDER BY id DESC",
@@ -4391,7 +4390,6 @@ def vibe_list_subs(
         result = []
         for sid, product, status, created, last_run, last_n, total, sd_json, track_type in subs:
             st = stats.get(int(sid), {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
-            _is_wu = str(track_type or "") == _ws.TRACK_TYPE
             result.append({
                 "id": sid, "product": product, "status": status,
                 # 2026-09-24: 工作台按 track_type 决定显示哪些面板 (养号订阅只显示养号面板)
@@ -4405,8 +4403,8 @@ def vibe_list_subs(
                 "stats": {"new": st.get("new", 0), "sent": st.get("sent", 0),
                           "delivered": st.get("delivered", 0),
                           "rejected": st.get("rejected", 0)},
-                # 养号订阅: 侧栏/工作台显示"今日 x/5 + 存活"而不是线索数 (它没有线索)
-                "warmup": (_wsum if _is_wu else None),
+                # 2026-10-19: 养号下线，摘要恒为空（字段保留，前端兼容）
+                "warmup": None,
             })
         return {"ok": True, "data": {"subscriptions": result, "count": len(result)}}
     finally:
@@ -6315,8 +6313,7 @@ def vibe_outreach_advice(
                 "level": "throttle",
                 "blocks": _blocks,
                 "note": ("冷号节流: " + "; ".join(_thr.get("reasons") or []) +
-                         " —— 新号一天连发多条触达是最典型的 spam 指纹, 先按 vibe_warmup_subs "
-                         "去养号")}
+                         " —— 新号一天连发多条触达是最典型的 spam 指纹：降低频率，先把这个账号用一段时间再发")}
             out["draft_prompt"] = ""
             out["drafts"] = []
             out["draft_allowed"] = False
@@ -6436,15 +6433,6 @@ def vibe_account_ramp(
 ) -> dict:
     """【已下线 2026-10-19】养号体检随养号功能一起下线。判断某社区是否适合你的账号用 vibe_community(kind="safety", sub=)；找候选社区用 vibe_sub_catalog(query=)。"""
     return _retired("vibe_account_ramp", "养号体检随养号功能一起下线。判断某社区是否适合你的账号用 vibe_community(kind='safety', sub=)；找候选社区用 vibe_sub_catalog(query=)")
-def _warmup_of(api_key: str) -> dict:
-    """养号清单 (延迟 import + 失败不挡主流程)。"""
-    try:
-        from vibedollar_v2.pipeline import warmup as _wu
-        return _wu.warmup_plan(api_key)
-    except Exception as e:  # noqa: BLE001
-        return {"error": f"warmup 生成失败: {type(e).__name__}", "detail": str(e)[:120]}
-
-
 @mcp.tool()
 def vibe_commenter_profile(
     author: str,
@@ -6531,66 +6519,6 @@ def vibe_top_commenters(
     except Exception as e:  # noqa: BLE001
         d["style_corpus"] = {"error": str(e)[:120]}
     return {"ok": True, "data": d}
-
-
-def _refresh_board_heat(sub: str, window_days: int = 90, limit: int = 20,
-                        sort: str = "score", offset: int = 0,
-                        refresh_max: int = 50) -> dict:
-    """按需刷新这次榜的前若干条（2026-10-18 晚，方案 C）。
-
-    后台调度腿（`pipeline/heat_refresh.py`）每 30 分钟按**名次横扫** 100 条，是长跑；
-    调用方要"现在这个数就准"时，这条路同步刷**它正要看的这几条**，然后重排返回。
-
-    刻意做小：默认 50 条、硬上限 50 = **1 个上游请求**（`/posts/ids` 按 chunk=50 分批），
-    5~15 秒。不做无限量 —— 那是把调度腿的活搬进请求线程，会把 429 和被拖死的调用方
-    一起引来。撞 429（近 10 分钟内）直接让路，返回 `skipped=rate_limited` 而不阻塞。
-    """
-    t0 = time.time()
-    try:
-        n = max(1, min(int(refresh_max or 50), 50))
-    except (TypeError, ValueError):
-        n = 50
-    try:
-        lim = max(1, min(int(limit or 20), n))
-    except (TypeError, ValueError):
-        lim = 20
-    from vibedollar_v2.pipeline import post_store as _ps
-    try:
-        from vibedollar_v2.pipeline.providers import arctic_shift_provider as _as
-        if _as.rate_limited_recently(600):
-            return {"requested": n, "refreshed_n": 0, "missing": 0,
-                    "skipped": "rate_limited",
-                    "note": "上游近 10 分钟撞过 429，本次不刷（返回的是库里的既有读数）",
-                    "elapsed_s": round(time.time() - t0, 1)}
-    except Exception:  # noqa: BLE001 — 探针失败不该挡住读
-        _as = None
-    pre = _ps.top_posts(sub, window_days=window_days, limit=lim, sort=sort, offset=offset)
-    if pre.get("error"):
-        return {"requested": n, "refreshed_n": 0, "missing": 0,
-                "error": pre["error"], "elapsed_s": round(time.time() - t0, 1)}
-    ids = [str(it.get("post_id") or "") for it in (pre.get("items") or [])]
-    ids = [i for i in ids if i]
-    if not ids:
-        return {"requested": n, "refreshed_n": 0, "missing": 0, "candidates": 0,
-                "elapsed_s": round(time.time() - t0, 1)}
-    try:
-        got = _as.ArcticShiftProvider().fetch_posts_by_ids(ids, chunk=300)
-    except Exception as e:  # noqa: BLE001 — 刷不了就退化成"返回既有读数"
-        return {"requested": n, "refreshed_n": 0, "missing": 0,
-                "candidates": len(ids),
-                "error": f"{type(e).__name__}: {str(e)[:80]}",
-                "elapsed_s": round(time.time() - t0, 1)}
-    rows = []
-    for pid in ids:
-        v = got.get(pid)
-        rows.append((pid, v.get("score"), v.get("comments_count")) if v
-                    else (pid, None, None))
-    st = _ps.apply_heat_refresh(rows)
-    return {"requested": n, "candidates": len(ids),
-            "refreshed_n": st.get("ok", 0), "missing": st.get("miss", 0),
-            "elapsed_s": round(time.time() - t0, 1),
-            "note": ("这 N 条的赞数已当场重读并回写；missing>0 = 档案里查不到这几条帖"
-                     "（已删/太新未进档案），它们的值仍是首次快照")}
 
 
 @mcp.tool()
@@ -7533,8 +7461,8 @@ BUNDLE_MAX = 6
 _BUNDLE_READONLY = frozenset((
     "vibe_balance", "vibe_list_subs", "vibe_delivered", "vibe_rejected", "vibe_rejected_body",
     "vibe_get_delivered", "vibe_keywords", "vibe_kw_history", "vibe_sub_health", "vibe_subs",
-    "vibe_sub_search", "vibe_account_ramp", "vibe_outreach_profile", "vibe_warmup_threads",
-    "vibe_warmup_subs", "vibe_warmup_status", "vibe_pending_counts", "vibe_perf",
+    "vibe_sub_search", "vibe_outreach_profile",
+    "vibe_pending_counts", "vibe_perf",
     "vibe_top_commenters", "vibe_commenter_profile", "vibe_outreach_sent",
     # advice 也放进来 (relevant tab 一次拿 6 条建议) —— 但它**能写** (传 draft = 存稿),
     #   所以配一条 deny-arg 规则: 在 bundle 里**丢掉 draft 参数** (只允许读用法)。

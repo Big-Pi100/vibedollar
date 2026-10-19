@@ -1529,8 +1529,7 @@ def same_domain_subs(api_key: str, exclude_sub: str = "",
     # 同样按**评论语料量**重排 (2026-09-23): 兜底只看前几个, 语料多的才可能选出达人。
     if out:
         try:
-            from vibedollar_v2.pipeline import warmup as _w
-            out = _w._corpus_size_order(out, limit)
+            out = _corpus_size_order(out, limit)
         except Exception:  # noqa: BLE001
             pass
     return out
