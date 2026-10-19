@@ -4411,7 +4411,19 @@ def vibe_score_discuss(
 
 
 @mcp.tool()
-def vibe_list_subs(
+def vibe_list_subs(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
+    """【已合并 2026-10-19】改用 vibe_subs()。
+
+    订阅列表、每条订阅的线索统计（new/sent/delivered/rejected）、以及逐 sub 命中统计，
+    现在都在 vibe_subs 的同一个返回里 —— 不需要再单独调一次。
+    """
+    return _moved("vibe_list_subs", "vibe_subs", {},
+                  "列表 + 线索统计 + 逐 sub 命中统计都在同一个返回里")
+
+
+@mcp.tool()
+def vibe_subs(
+    subscription_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """列出我的所有产品订阅及线索积累状态。"""
@@ -4440,6 +4452,8 @@ def vibe_list_subs(
             st = stats.get(int(sid), {"new": 0, "sent": 0, "delivered": 0, "rejected": 0})
             result.append({
                 "id": sid, "product": product, "status": status,
+                # 2026-10-19: 原 vibe_subs 的逐 sub 命中统计并进列表（用户不再需要单跑一次）
+                "subs": _sub_hit_stats(conn, int(sid)),
                 # 2026-09-24: 工作台按 track_type 决定显示哪些面板 (养号订阅只显示养号面板)
                 "track_type": str(track_type or ""),
                 "created_at": created, "last_run_at": last_run,
@@ -5253,46 +5267,28 @@ def vibe_keyword_remove(
         conn.close()
 
 
-@mcp.tool()
-def vibe_subs(
-    subscription_id: int,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """订阅线索来源 sub 命中统计 (lead_pool 聚合, 只读)。
+def _sub_hit_stats(conn, sub_id: int) -> list:
+    """某订阅的 sub 命中统计（逐 sub 的 pooled/new/sent/delivered/rejected）。
 
-    每 sub 显示: 累计候选数 (pooled=new+sent+delivered+rejected) 与
-    各状态计数 — 直观看出哪个 sub 贡献多/哪个全被拒。
-    ⚠️ (e2e 2026-09-09 问题⑥): 只列**有候选产出**的 sub — 你清单里锚定了但
-    0 产出的 sub (语料刚到/词没命中) 不在此列; 判断"锚定 sub 拉取/匹配状态"
-    用 `vibe_sub_list_update(subs=[], mode="list")` (返回每 sub 的
-    pull_state: queued/fetching/fetched 与 in_pool)。
+    2026-10-19: 原 vibe_subs 的函数体，抽成内部函数供 vibe_subs 列表复用 ——
+    在列表里逐订阅调用它**不会**重复鉴权/限流（这是抽函数而不是内部调工具的用意）。
+    ⚠️ 只列**有候选产出**的 sub —— 锚定但 0 产出的 sub 不在此列。
     """
-    key = _require_auth_read(headers)
-    conn = _init_db()
     try:
-        row = conn.execute(
-            "SELECT product_id FROM product_subs WHERE id=? AND api_key=?",
-            (subscription_id, key)).fetchone()
-        if not row:
-            return _err("订阅不存在或不属于你", "check the subscription_id or use vibe_list_subs")
         rows = conn.execute(
             "SELECT subreddit, status, COUNT(*) FROM lead_pool "
             "WHERE sub_id=? AND subreddit != '' "
             "GROUP BY subreddit, status ORDER BY subreddit",
-            (subscription_id,)).fetchall()
-        by_sub: dict[str, dict] = {}
-        for sub, status, n in rows:
-            d = by_sub.setdefault(sub, {"sub": sub, "pooled": 0, "new": 0,
-                                        "sent": 0, "delivered": 0, "rejected": 0})
-            d[status if status in ("new", "sent", "delivered", "rejected") else "new"] += n
-            d["pooled"] += n
-        subs = sorted(by_sub.values(),
-                      key=lambda x: (-x["pooled"], x["sub"]))
-        return {"ok": True, "data": {"subs": subs, "count": len(subs)},
-                "note": "只列有候选产出的 sub; 锚定但 0 产出的 sub 用 "
-                        "vibe_sub_list_update(mode=list) 看拉取/匹配状态"}
-    finally:
-        conn.close()
+            (sub_id,)).fetchall()
+    except Exception:  # noqa: BLE001 — 单订阅统计失败不该拖垮整个列表
+        return []
+    by_sub: dict = {}
+    for _s, _st, _n in rows:
+        d = by_sub.setdefault(_s, {"sub": _s, "pooled": 0, "new": 0,
+                                   "sent": 0, "delivered": 0, "rejected": 0})
+        d[_st if _st in ("new", "sent", "delivered", "rejected") else "new"] += _n
+        d["pooled"] += _n
+    return sorted(by_sub.values(), key=lambda x: (-x["pooled"], x["sub"]))
 
 
 @mcp.tool()
