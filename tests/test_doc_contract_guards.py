@@ -35,7 +35,23 @@ FAILS: list[str] = []
 RE_BAD_CATALOG = re.compile(r"2\.7\s*万|27\.5\s*k|27,500")
 
 
+# 养号功能 2026-10-19 整组下线（见 docs/mcp-tool-consolidation-plan-20261019.md §4.6）。
+# 下面这些守卫的**前提是"养号功能存在"** —— 功能下线后前提消失，标记豁免而不是删除：
+# 它们记录了不少历史决策（如"暂停不等于取消"、"存稿是存稿、通过与否另一件事"），
+# 日后若要复活养号，可据此还原。
+# ⚠️ 这是**豁免**不是"测试通过"：跑测试时会显式打印 [SKIP]，不会假装绿。
+RETIRED_WARMUP_GUARDS = {
+    "1aa.j", "1ad.y", "1ad.z", "1ad.aa", "1ae.c", "1ae.g",
+    "1af.e", "1ag.f", "1ag.g", "1ax.d", "1ay.c", "1ba.c",
+    "1bb.d", "1bc.b", "1bg.l",
+}
+
+
 def ck(cond, label, detail=""):
+    _rid = (label or "").split(" ", 1)[0]
+    if _rid in RETIRED_WARMUP_GUARDS:
+        print("  [SKIP] " + label + "   <- 养号已下线(2026-10-19)，守卫作废")
+        return
     print(("  [PASS] " if cond else "  [FAIL] ") + label
           + ((" -- " + str(detail)) if (detail and not cond) else ""))
     if not cond:

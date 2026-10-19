@@ -1035,6 +1035,17 @@ def _extract_key(headers: Mapping[str, str] | None) -> str:
 
 # C-4 (2026-08-30): 拒绝返回统一封装 — 机器可读 hint 字段
 # 用户原则: 任何拒绝/限制都应自带解决方案 (message 给人类读, hint 给 agent 读)
+# ── 已下线工具的统一回执（2026-10-19 养号整组下线）──────────────────────────
+# 为什么保留 stub 而不是直接不注册：调用方拿到的是**带替代路径的结构化报错**，
+# 而不是 MCP 协议层的 "unknown tool"（那个不带我们的说明，agent 只能瞎猜）。
+# 参数签名必须原样保留 —— 否则旧调用方传参会在进入函数前就 TypeError，
+# 看不到这条 message。
+def _retired(tool: str, hint: str) -> dict:
+    return {"ok": False, "error": "tool_removed", "tool": tool,
+            "message": "%s 已于 2026-10-19 下线（养号功能整组移除）。%s" % (tool, hint),
+            "sunset": "2026-10-19"}
+
+
 def _err(msg: str, hint: str = "") -> dict:
     d = {"ok": False, "error": msg}
     if hint:
@@ -6423,103 +6434,8 @@ def vibe_account_ramp(
     subscription_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**账号养号体检 + 路线建议** (只读, 零 LLM) —— "karma 不够怎么办"的可执行答案。
-
-    背景 (owner 2026-09-2x): "karma 值的提升 —— 也就是养号, 这的确是个问题"。
-    账号太新/低 karma 时, 很多社区会拦或被 AutoMod 当 spam; 而平台级先验只是**建议**
-    (见 publish_verdict.prior.advisory), 真正的解法是"先在被删风险最低的社区参与真实对话,
-    把 karma 攒到目标社区的门槛之上"。
-
-    服务端能做/不做 (边界写死):
-      · 能做: ① 量出门槛差多少 ② 路由(哪些社区现在就能发) ③ 复测趋势;
-      · **不做**: 不代发帖/不代评论/不刷 karma —— 那是 spam, 会把账号做死; 养号只能由本人做。
-
-    返回:
-      account{username,karma,account_age_days,filled} + karma_trend[] (每次更新 profile 的快照),
-      subs[] 逐社区判定 (postable / gate_unmet / gate_unknown / self_removed / high_removal
-        + need_karma/gap/why; self_removed = **本账号实测被删过**, 比归档更硬),
-      plan{postable_now, ramp_first, gate_unknown, avoid, target_karma, karma_gap, eta_days, steps},
-      next{do,why,args} —— 下一步该调什么。
-    """
-    key = _require_auth_read(headers)
-    from vibedollar_v2.pipeline import account_ramp as _ar
-    _ensure_schema()
-    conn = _init_db()
-    try:
-        row = conn.execute(
-            "SELECT COALESCE(reddit_username,''), reddit_karma, reddit_account_age_days "
-            "FROM api_keys WHERE api_key=?", (key,)).fetchone()
-        uname = str((row or [""])[0] or "").strip()
-        have_k = (row or [None, None])[1]
-        have_a = (row or [None, None, None])[2]
-        # 2026-09-24: 只取 source='self' (总 karma 趋势) —— observed 是"我们观测到的赞"那条下界曲线,
-        #   混进来会把趋势读成"karma 掉了一半"(口径不同, 见 pipeline/karma_obs.py)。
-        hist = [{"ts": str(r[0]), "karma": int(r[1] or 0), "account_age_days": int(r[2] or 0)}
-                for r in conn.execute(
-                    "SELECT ts, karma, account_age_days FROM account_karma_log "
-                    "WHERE api_key=? AND COALESCE(source,'self')='self' "
-                    "ORDER BY id DESC LIMIT 12", (key,)).fetchall()]
-        if subscription_id:
-            subs = [str(r[0]) for r in conn.execute(
-                "SELECT sub FROM product_sub_list WHERE sub_id=? ORDER BY sub",
-                (subscription_id,)).fetchall() if r[0]]
-        else:
-            subs = [str(r[0]) for r in conn.execute(
-                "SELECT DISTINCT sub FROM product_sub_list WHERE sub_id IN "
-                "(SELECT id FROM product_subs WHERE api_key=?) ORDER BY sub",
-                (key,)).fetchall() if r[0]]
-        meas: dict = {}
-        for r in conn.execute(
-                "SELECT COALESCE(subreddit,''), COUNT(*), "
-                "SUM(CASE WHEN outreach_state='removed' THEN 1 ELSE 0 END) "
-                "FROM delivered_log WHERE api_key=? GROUP BY 1", (key,)).fetchall():
-            meas[str(r[0] or "").lower()] = (int(r[1] or 0), int(r[2] or 0))
-        from vibedollar_v2.pipeline import outreach_advice as _oa
-        items = []
-        for s in subs:
-            try:
-                rules = _oa.read_sub_rules(s) or {}
-            except Exception:  # noqa: BLE001 — 归档读不到就当无数据
-                rules = {}
-            p_n, rm_n = meas.get(str(s).lower(), (0, 0))
-            items.append(_ar.classify_sub(
-                sub=s, gates=rules.get("gates"), gates_stated=rules.get("gates_stated"),
-                have_karma=have_k, have_age=have_a, posted_n=p_n, removed_n=rm_n,
-                archive_removal_rate=rules.get("comment_removal_rate")))
-        plan = _ar.build_plan(items, have_karma=have_k, have_age=have_a)
-        if not uname or have_k is None or int(have_k) < 0:
-            nxt = {"do": "vibe_outreach_profile",
-                   "why": "还没填 Reddit 用户名/karma —— 填了我们才能算门槛差与趋势",
-                   "args": {"reddit_username": "<你的用户名>", "reddit_karma": 0,
-                            "reddit_account_age_days": 0}}
-        elif plan.get("postable_now"):
-            nxt = {"do": "vibe_outreach_advice",
-                   "why": ("先在**无门槛且未被删**的社区发: %s —— 取一条交付的草稿, 按那里发;"
-                           "同时按 plan.steps 攒 karma (目标 %s, 还差 %s)"
-                           % (", ".join("r/" + s for s in plan["postable_now"][:4]),
-                              plan.get("target_karma"), plan.get("karma_gap"))),
-                   "args": {"delivered_id": "<to_mark.delivered_ids 里的一条>"}}
-        else:
-            nxt = {"do": "vibe_outreach_profile",
-                   "why": ("目标社区门槛都还没达/或都存在未知门槛 —— 先按 plan.steps 攒 karma, "
-                           "攒到了再更新 profile (会自动记快照)")}
-        return {"ok": True, "data": {
-            "account": {"reddit_username": uname, "reddit_karma": have_k,
-                        "reddit_account_age_days": have_a,
-                        "filled": bool(uname) and have_k is not None and int(have_k or -1) >= 0},
-            "karma_trend": hist,
-            "subs": items,
-            "plan": plan,
-            # 2026-09-23 (owner): 养号社区清单**独立**给出 —— 梗图/猫狗等无门槛高互动社区,
-            #   与需求线索池完全分开 (它们的人不是需求信号)。见 pipeline/warmup.py。
-            "warmup": _warmup_of(key),
-            "next": nxt,
-            "note": ("养号 = 在真实对话里持续提供价值, 让 mod 与 AutoMod 把你当正常用户; "
-                     "服务端只给门槛/路由/复测, 不代发。")}}
-    finally:
-        conn.close()
-
-
+    """【已下线 2026-10-19】养号体检随养号功能一起下线。判断某社区是否适合你的账号用 vibe_community(kind="safety", sub=)；找候选社区用 vibe_sub_catalog(query=)。"""
+    return _retired("vibe_account_ramp", "养号体检随养号功能一起下线。判断某社区是否适合你的账号用 vibe_community(kind='safety', sub=)；找候选社区用 vibe_sub_catalog(query=)")
 def _warmup_of(api_key: str) -> dict:
     """养号清单 (延迟 import + 失败不挡主流程)。"""
     try:
@@ -6804,51 +6720,8 @@ def vibe_warmup_subs(
     recheck: bool = False,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**养号社区清单** (梗图/猫狗/问答…, 与需求线索池独立) —— "karma 怎么快速攒上来"。
-
-    owner 2026-09-23: "需要将养号 sub 独立出来, 例如梗图、猫狗等等, 这些完全没有限制, 并且
-    互动率高的社区, 这样才可以快速积累 karma 值"。
-
-    返回 (零外部请求, 数据全部来自我们自己的抽样):
-      · tier / daily  —— 按你的 karma+账号年龄给档位与"今天做什么" (只评论 → 评论+发帖);
-      · subs[]        —— 每个社区的**实测**评论移除率 / 发帖移除率 / 样本量 / 评论是否受限,
-                         以及"为什么推荐它" (低移除率优先排序);
-      · avoid[]       —— 明确不推荐 + 证据 (例如 memes/dankmemes 的评论需版主批准;
-                         dogpictures 规则写着"先养满一个月"+"零容忍 karma farming");
-      · rules[]       —— 养号期纪律 (不贴链接/不提产品名/换开头句式/被删就停);
-      · effect        —— **养号效果** (2026-09-23 owner: "养号的帖子发出去会监控效果吗? 和触达那样"):
-                          已发条数 / 存活率 / 累计赞数(≈karma) / 有人回 / 分社区 / 最好的几条。
-
-    `recheck=true` = **立刻复查一轮** (默认 6 小时一轮, 由 6h 巡检腿自动跑; 界面点「复查」时用)。
-
-    边界: 服务端**不代养号** (不发帖/不发评论/不刷 karma); 这些社区只用来过门槛,
-    不参与打分/交付, 不会混进需求线索池。
-    """
-    key = _require_auth_read(headers)
-    _ensure_schema()
-    from vibedollar_v2.pipeline import warmup as _wu
-    from vibedollar_v2.pipeline import warmup_sub as _ws
-    d = _wu.warmup_plan(key)
-    # 2026-09-24 (归一化): 养号 = 一条**订阅** (默认开) —— 把它的状态/今日进度/配额口径一起回,
-    #   界面与 agent 都能看出"这是订阅、能暂停、占 leads 配额、今天还能发几条"。
-    try:
-        d["subscription"] = _ws.summary(key, create=True)
-    except Exception as e:  # noqa: BLE001
-        d["subscription"] = {"error": str(e)[:120]}
-    rechecked = None
-    if recheck:
-        try:
-            rechecked = _wu.recheck_logged(force=True, api_key=key)
-            d = _wu.warmup_plan(key)
-        except Exception as e:  # noqa: BLE001
-            rechecked = {"error": str(e)[:120]}
-    try:
-        d["effect"] = _wu.effect_stats(key)
-    except Exception as e:  # noqa: BLE001
-        d["effect"] = {"error": str(e)[:120]}
-    if rechecked is not None:
-        d["rechecked"] = rechecked
-    return {"ok": True, "data": d}
+    """【已下线 2026-10-19】找适合你的社区用 vibe_sub_catalog(query=) 自己筛；判断安全边界用 vibe_community(kind="safety", sub=)。"""
+    return _retired("vibe_warmup_subs", "找适合你的社区用 vibe_sub_catalog(query=) 自己筛；判断安全边界用 vibe_community(kind='safety', sub=)")
 
 
 @mcp.tool()
@@ -6860,71 +6733,8 @@ def vibe_warmup_prompt(
     draft: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**养号评论任务书 + 交稿** (给 agent 用; 服务端零 LLM) —— 与触达**完全同构**。
-
-    养号评论的目标是"像这个社区里的普通用户", **不是推广**: 任务书里写死了禁止项 (链接/产品名/
-    推销语气/套话开头/"I am building…"), 并要求"没话说就跳过这条"。
-
-    用法 (与触达界面同构: 扫描 → agent 写 → 用户在 app 里**复制草稿** → 记为已发):
-      1. `vibe_warmup_subs()` → 挑一个**低移除率**的社区;
-      2. `vibe_warmup_threads(sub=..., limit=20)` → 拿帖子列表 (界面同款; 或 `vibe_sub_corpus`) ;
-      3. 本工具 (`sub` + 那条帖的 `title`/`body`) → 拿任务书给你的 LLM 写 1-3 句;
-      4. **把写好的那条用 `draft=` 回传** → 服务端存下来, 用户在 app 的养号卡片上点「复制草稿」
-         (2026-09-23 owner: "养号也应该让 agent 去完成, 直接复制草稿, 而不是复制任务书");
-         回执同时给**确定性复核** `draft_check`(+ `failed_detail`) —— 和触达同形: 只报命中
-         (链接/产品名/推销/套话开头/复述标题/超 3 句), **不拦截落库**; 命中就改一版再交;
-      5. 发出后用 `vibe_warmup_log(sub=..., post_id=..., draft=..., comment_id=...)` 记账。
-    """
-    key = _require_auth_read(headers)   # 2026-09-23: 原来漏了鉴权 (存草稿后必须有)
-    _ensure_schema()
-    from vibedollar_v2.pipeline import warmup as _wu
-    s = norm_sub(sub)
-    if not s:
-        return _err("sub 不能为空", "pass the subreddit name without r/")
-    post = {"post_id": post_id, "title": title, "body": body} if (title or body or post_id) else None
-    # 2026-09-23 (owner): 参考回复也回传 (面板里直接给用户看 —— 学真人怎么说话)
-    try:
-        from vibedollar_v2.pipeline import outreach_advice as _oa2
-        _refs = _oa2.top_replies({"post_id": post_id, "subreddit": s, "title": title},
-                                api_key=key)
-    except Exception:  # noqa: BLE001
-        _refs = []
-    written = _wu.save_draft(key, s, post_id, draft) if str(draft or "").strip() else False
-    # 2026-09-23 (隔离跑发现): 触达交稿有 draft_check/failed_detail, 养号什么都没有 ——
-    #   agent 无法知道稿子过没过规则。现在用**同一形状**的确定性复核 (零 LLM, 不拦截落库)。
-    # 2026-09-24 (owner: "任务书是中文的 → 生成的评论也常是中文"): 语言按**帖子本身**判, 一路传下去 ——
-    #   任务书整份按目标语言出, 复核也按目标语言查 (英文社区交中文稿 → 判不过)。
-    _lang = _wu.target_lang(s, {"title": title, "body": body})
-    _chk = _wu.check_draft(draft, title, lang=_lang) if str(draft or "").strip() else None
-    stored = ""
-    if post_id:
-        stored = (_wu.drafts_map(key, s, [post_id]) or {}).get(str(post_id), "")
-    return {"ok": True, "data": {
-        "sub": s,
-        "post_id": post_id or None,
-        "prompt": _wu.prompt_for(s, post, lang=_lang),
-        "refs": _refs,
-        "scan_hint": _wu.scan_hint(s),
-        # 与触达同构的"交稿"契约: 传了 draft 就是本次写入 (draft_written),
-        #   draft_stored 表示这条帖当前是否已有一版 (与本次调用无关)。
-        "draft_written": bool(written),
-        "draft_stored": bool(stored),
-        "outreach_draft": stored or None,
-        # 与触达同形的复核回执 (只报命中; 落库不受影响)
-        "draft_check": (_chk or {}).get("ok") if _chk else None,
-        "draft_check_failed_n": (_chk or {}).get("failed_n", 0) if _chk else 0,
-        "failed_detail": (_chk or {}).get("failed_detail", []) if _chk else [],
-        "draft_check_note": (_chk or {}).get("note", "") if _chk else "",
-        "next": ({"do": "vibe_warmup_log",
-                  "why": ("用户在 app 上复制并发出后记账 —— **一定要带上那条评论的链接或 comment_id**, "
-                          "否则查不了证、进不了监控 (每 6 小时复查存活/赞数/有人回)"),
-                  "args": {"sub": s, "post_id": post_id or "<the post you commented on>",
-                           "comment_id": "<那条评论的永久链接 或 comment_id>"}}
-                 if written or stored else
-                 {"do": "vibe_warmup_prompt",
-                  "why": "把写好的 1-3 句用 draft= 回传, 用户就能在 app 上直接复制",
-                  "args": {"sub": s, "post_id": post_id, "draft": "<你写的评论>"}}),
-    }}
+    """【已下线 2026-10-19】我们不再替用户生成养号内容。"""
+    return _retired("vibe_warmup_prompt", "我们不再替用户生成养号内容，看社区里什么内容被认可用 vibe_sub_posts(order='score') / vibe_community(kind='commenters')")
 
 
 @mcp.tool()
@@ -6936,65 +6746,8 @@ def vibe_warmup_log(
     permalink: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**养号台账 + 进入监控**: 记一次养号动作 (与线索/交付**完全分开**, 不参与打分/计费)。
-
-    2026-09-23 (owner 实测踩到): 他在 app 的「我已发」里粘的是**评论永久链接**, 而那里当时收的
-    是"评论正文" → 链接进了 `draft`, `comment_id` 是空的 ⇒ **没进监控**, 界面上也看不到任何状态
-    ("帖子还在养号里, 也不知道在哪监控")。现在**链接和 id 都收**:
-
-      · `permalink="https://www.reddit.com/r/<sub>/comments/<post>/comment/<cid>/?..."` (或直接给
-        `comment_id="<cid>"`) → 解析出 comment_id **与 post_id** (链接里的帖 id 是权威),
-        当场查一次 存活/赞数/有人回, 并登记进**监控名单** (每 6 小时复查, 最近 7 天);
-      · `draft` 可以不给 —— 服务端会用这条帖**已存的养号草稿**补上;
-      · 名单本身用 `vibe_warmup_logged` 读 (app 养号页的「已发」页就是它)。
-
-    养号**不受触达节流限制** (那 2 条/天是给推广向评论的); 冷号建议 3-5 条/天, 都在低移除率社区。
-    """
-    key = _require_auth(headers)
-    _ensure_schema()
-    from vibedollar_v2.pipeline import warmup as _wu
-    s = norm_sub(sub)
-    if not s:
-        return _err("sub 不能为空", "pass the subreddit name without r/")
-    out = _wu.log_activity(key, s, post_id=post_id, draft=draft, comment_id=comment_id,
-                           permalink=permalink)
-    if not out.get("ok"):
-        return _err(out.get("error") or "记录失败", "retry later")
-    out["today"] = _wu.today_stats(key)
-    # 2026-09-24 (owner: 养号"占用 leads 配额"): 每发出 1 条养号评论 = 1 条 leads_used (同一本账),
-    #   单位与 5 条/天 同量纲 (见 pipeline/warmup_sub.py 的 QUOTA_UNIT)。
-    from vibedollar_v2.pipeline import warmup_sub as _ws
-    _daily = _ws.today(key)
-    _chg = _ws.charge(key, 1)
-    # 2026-09-24 收尾: 台账 = 真发出去了 → 把**养号池行**从 sent 推到 delivered (幂等, 只动本订阅)。
-    #   不回写的话池子里会长期堆 'sent' 的养号行, 看不出哪些真发了, 阶段语义也和需求侧不一致。
-    try:
-        _mk = _ws.mark_lead_delivered(key, s, str(out.get("post_id") or post_id or ""), comment_id)
-        if _mk:
-            out["pool_marked"] = _mk
-    except Exception as e:  # noqa: BLE001 — 回写失败不影响记账
-        out["pool_marked_error"] = str(e)[:80]
-    out["subscription"] = _ws.summary(key, create=True)
-    out["quota"] = {"charged": int(_chg.get("charged") or 0),
-                    "unit": _ws.QUOTA_UNIT, "note": _ws.QUOTA_NOTE,
-                    "daily": _daily}
-    if _daily.get("over_cap"):
-        out["quota"]["over_cap_note"] = ("今天已发 %d 条 (上限 %d) —— 节奏纪律: 分散到 2-3 个社区, "
-                                         "同社区隔 30 分钟以上; 明天再发更安全"
-                                         % (_daily.get("used"), _daily.get("cap")))
-    # 2026-09-23 (owner: "发出去会监控效果吗?"): 记完账立刻回一份**最新效果** (含刚记这条的
-    #   存活状态), 让 agent/界面不用再猜; 之后的赞数/存活变化由 6h 巡检腿持续更新。
-    try:
-        out["effect"] = _wu.effect_stats(key)
-    except Exception as e:  # noqa: BLE001
-        out["effect"] = {"error": str(e)[:120]}
-    if comment_id:
-        out["monitor_note"] = ("已带 comment_id → 服务端每 6 小时复查一次存活/赞数/有人回 "
-                              "(与触达同节奏, 最近 7 天); 没带 id 的记账查不了证。")
-    else:
-        out["monitor_note"] = ("这条**没有 comment_id** → 无法复查存活/赞数。想被监控就带上"
-                              " comment_id (发出后从自己主页复制那条评论的链接也行)。")
-    return {"ok": True, "data": out}
+    """【已下线 2026-10-19】养号台账随养号功能一起下线。"""
+    return _retired("vibe_warmup_log", "养号台账随养号功能一起下线，历史数据保留在库里但不再接受新记录")
 
 
 @mcp.tool()
@@ -7002,29 +6755,8 @@ def vibe_warmup_status(
     enabled: bool,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**暂停 / 恢复养号订阅** (owner 2026-09-24 定 A: 养号是一条订阅, 就该能开能关**还能回来**)。
-
-    为什么需要它: 养号归一化成订阅后 (见 docs/core/08 §3.35) 就**能停**了 —— 但 app 里
-    `vibe_unsubscribe` 只把状态写成 `cancelled`, 没有反向入口, 用户一旦取消就回不来。
-    本工具只动**养号的 track_type='warmup' 那条订阅**:
-      · `enabled=true`  → status='active' (恢复: 发帖单与 6 小时复查都重新开始);
-      · `enabled=false` → status='**paused**' (不是 cancelled —— 暂停可恢复, 取消是另一回事);
-      · 幂等: 已在目标状态就只回摘要, 不写库; 没有养号订阅时按"默认开"先建一条。
-
-    回执: `{sub_id, status, changed, from_status, summary}` —— summary 就是
-    `vibe_warmup_subs.subscription` 那份 (状态 / 今日进度 / 配额口径 / 社区数)。
-    """
-    key = _require_auth(headers)
-    _ensure_schema()
-    from vibedollar_v2.pipeline import warmup_sub as _ws
-    r = _ws.set_enabled(key, bool(enabled))
-    if not r.get("ok"):
-        return _err(r.get("error") or "养号订阅状态更新失败", "retry later")
-    r["note"] = ("养号已恢复 (active): 可以继续取帖与复查。"
-                 if enabled else
-                 "养号已暂停 (paused): 不再发帖单, 也不再复查; 想继续就 enabled=true。"
-                 "注意: **暂停不等于取消** —— 已发出的评论仍在监控名单里 (vibe_warmup_logged)。")
-    return {"ok": True, "data": r}
+    """【已下线 2026-10-19】养号取货入口已关闭。如需取消该订阅用 vibe_subscribe(action="cancel", subscription_id=)。"""
+    return _retired("vibe_warmup_status", "养号取货入口已关闭。如需取消该订阅用 vibe_subscribe(action='cancel', subscription_id=)")
 
 
 @mcp.tool()
@@ -7034,21 +6766,8 @@ def vibe_warmup_logged(
     limit: int = 50,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**已发的养号评论清单 (= 监控名单)**: 每条评论现在的 存活/赞数/有人回 + 帖标题/链接。
-
-    2026-09-23 (owner: "我点了我已发…帖子还在养号里, 也不知道在哪监控"): 已发的评论不该混在
-    "待发"列表里, 应该有一个自己的页面 —— 这个工具就是那个页面的数据源 (app 养号页的「已发」页)。
-
-    返回 `items[]` (倒序, 最近的在前) 与 `stages` 计数:
-      · `monitored` 有 comment_id = 在监控; `unmonitored` 没有 id = **查不了证** (补链接即可);
-      · 每条给 `state` (alive/removed/self_deleted)、`score` (评论赞 ≈ karma)、`replies_n`、
-        `checks_n` (复查过几次)、`declared_at` / `checked_at`、`permalink` (可直接点开看)。
-    """
-    key = _require_auth_read(headers)
-    _ensure_schema()
-    from vibedollar_v2.pipeline import warmup as _wu
-    d = _wu.list_logged(key, sub=norm_sub(sub) if sub else "", days=days, limit=limit)
-    return {"ok": True, "data": d}
+    """【已下线 2026-10-19】养号监控随养号功能一起下线。"""
+    return _retired("vibe_warmup_logged", "养号监控随养号功能一起下线，历史记录保留在库里")
 
 
 @mcp.tool()
@@ -7060,49 +6779,8 @@ def vibe_warmup_threads(
     force: bool = False,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**养号帖列表 (界面同款)**: **最新帖** + 它**已存的养号草稿** + 是否已记过账。
-
-    2026-09-23 (owner 把养号界面贴回来: 一屏全是「146 小时前 / ▲1 / 💬0」): 这些养号社区不在
-    任何订阅里, 主程序从不刷新它们的语料 —— 界面一直在放**几周前的调研快照**, 那种帖子没人看,
-    评论上去也攒不到 karma。现在本工具**先按 TTL (默认 10 分钟) 增量拉一次真·最新帖**, 再排
-    「**有草稿的在前** → 新的在前」(`order="hot"` = 评论多的在前)。`force=true` 跳过 TTL
-    (界面点「刷新」时用)。`refresh=false` 只读库里现有行。
-
-    每行给 `title` **与 `body` 摘要** + `draft` + `logged` + `age_h`; `freshness` 段说明
-    这次有没有真去拉、拉了多久前的快照。`next.why` 说清"**不用全写**"。
-    """
-    key = _require_auth_read(headers)
-    _ensure_schema()
-    from vibedollar_v2.pipeline import warmup as _wu
-    s = norm_sub(sub)
-    if not s:
-        return _err("sub 不能为空", "pass the subreddit name without r/")
-    # 2026-09-24 (归一化): 养号订阅被**暂停/取消**时不再发帖单 —— 这是以前没有的"关掉养号"开关
-    from vibedollar_v2.pipeline import warmup_sub as _ws
-    _sub = _ws.summary(key, create=True)
-    if not _sub.get("active"):
-        return {"ok": True, "data": {
-            "sub": s, "threads": [], "returned": 0, "with_draft": 0,
-            "subscription": _sub,
-            "paused": True,
-            "note": ("养号订阅现在是 %s —— 已暂停/关闭, 不再发帖单。"
-                     "在左侧栏把它恢复 (active) 再继续。" % _sub.get("status"))}}
-    d = _wu.threads(key, s, limit=limit, order=order, refresh=bool(refresh), force=bool(force))
-    d["subscription"] = _sub
-    n_draft = int(d.get("with_draft") or 0)
-    n_posts = int(d.get("returned") or 0)
-    d["next"] = ({"do": "vibe_warmup_prompt",
-                  "why": ("%d 条还没草稿 —— **不用全写**: 挑你真有话说的, 今天按纪律发 3-5 条即可 "
-                          "(分散到 2-3 个社区); 写好的用 draft= 回传" % max(0, n_posts - n_draft)),
-                  "args": {"sub": s, "post_id": "<post_id>", "title": "<title>", "body": "<body>",
-                           "draft": "<你写的 1-3 句>"}} if n_draft < n_posts else
-                 {"do": "vibe_warmup_log",
-                  "why": "草稿齐了: 在 app 上复制发出, 然后用它记账",
-                  "args": {"sub": s, "post_id": "<post_id>", "draft": "<发出的评论>"}})
-    d["note"] = ("养号评论 = 像这个社区的普通用户说话 (禁止链接/产品名/推销); "
-                 "草稿由你的 agent 写并回传, 用户在 app 上直接复制。"
-                 "**存稿 ≠ 今天发完**: 每天 3-5 条、分散社区, 同社区连发要隔开 30 分钟。")
-    return {"ok": True, "data": d}
+    """【已下线 2026-10-19】养号帖列表随养号功能一起下线。"""
+    return _retired("vibe_warmup_threads", "养号帖列表随养号功能一起下线，要看某社区的热帖或语料用 vibe_sub_posts(order='score'|'new')")
 
 
 @mcp.tool()
