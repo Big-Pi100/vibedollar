@@ -3043,7 +3043,31 @@ def vibe_leads(
     #   vibe_rejected_body / vibe_mark_leads 四个工具）。分发放在 peek 之前、**计费路径之前**
     #   —— 顺序很重要：写操作和"看回收/导出"优先，最后才落到 peek 和真实领取（计费）。
     if mark:
-        return _mark_leads_impl(mark, headers=headers)
+        # 2026-10-20 (缺陷报告 P0): 原写法把整个 mark 列表当 lead_ids 传、且没传 outcome
+        #   -> _mark_leads_impl() missing 1 required positional argument: 'outcome'
+        #   任何 mark 调用都在进入业务逻辑前 TypeError。
+        #   _mark_leads_impl 的语义是「一个 outcome + 一批 id」，所以这里按 outcome 分组：
+        #   单组走一次，多组各走一次（混批罕见，接受多次鉴权）。
+        _by_oc: dict = {}
+        for _m in (mark or []):
+            if not isinstance(_m, dict):
+                continue
+            _lid = _m.get("lead_id")
+            if _lid:
+                _by_oc.setdefault(str(_m.get("outcome") or "valid"), []).append(int(_lid))
+        if not _by_oc:
+            return _err("mark 需要 [{lead_id, outcome}] 这样的数组",
+                        'pass mark=[{"lead_id": 123, "outcome": "valid"}]')
+        if len(_by_oc) == 1:
+            _oc, _ids = next(iter(_by_oc.items()))
+            return _mark_leads_impl(_ids, _oc, headers=headers)
+        _merged = {"ok": True, "by_outcome": {}}
+        for _oc, _ids in _by_oc.items():
+            _r = _mark_leads_impl(_ids, _oc, headers=headers)
+            _merged["by_outcome"][_oc] = _r
+            if not _r.get("ok"):
+                _merged["ok"] = False
+        return _merged
     _fmt = (format or "").strip().lower()
     if _fmt:
         if _fmt != "export":
