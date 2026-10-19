@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (59 个 — 按职责分组，2026-10-19 精简中):
+工具面 (61 个 — 按职责分组，2026-10-19 精简中):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / (cancel 走支付平台) [vibe_mark_leads 已并入 vibe_leads(mark=)]
   订阅-线索:    vibe_subscribe / vibe_unsubscribe [旧名，已并入 subscribe(action=cancel)] / vibe_leads(领取+回收+导出+标记 四合一) /
@@ -25,13 +25,16 @@
                   vibe_catalog (候选/目录二合一: sort 空=推荐 A有货面+B/C 词法候选; sort 非空=全量目录检索+分页 — 体量以回执 total 为准) [旧名 vibe_sub_catalog / vibe_sub_search 已合并，调用返回迁移提示]
   账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
                 vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
-  社区画像 4:   **vibe_commenter_profile** (某人在哪些社区活跃: 我们库 + 档案两面 + 常驻/路过判定) /
-                 **vibe_top_commenters** (社区头部评论者 = 该 sub 被赞最多的作者 + 代表作;
+  内容探索 2:   **vibe_sub_posts** (帖子读面: order=score|comments 服务端排序(offset 翻页) /
+                order=new|old 零语义时间翻页(cursor 翻页); **默认返回完整帖含正文** — 2026-10-19) /
+                **vibe_community** (kind=commenters|profile|safety —— 看社区里的人和规则, 不是帖子)
+  [以下为旧名，均已合并] 社区画像 4:   **vibe_commenter_profile** [旧名→vibe_community(kind=profile)] (某人在哪些社区活跃: 我们库 + 档案两面 + 常驻/路过判定) /
+                 **vibe_top_commenters** [旧名→vibe_community(kind=commenters)] (社区头部评论者 = 该 sub 被赞最多的作者 + 代表作;
                  Reddit 的「前 1% 评论者」徽章拿不到 —— 那是 achievement, 不在评论字段里) /
-                 **vibe_sub_top_posts** (某 sub 的热帖榜: 按库里记录的 Reddit 赞数/评论数/时间排;
+                 **vibe_sub_top_posts** [旧名→vibe_sub_posts(order=score)] (某 sub 的热帖榜: 按库里记录的 Reddit 赞数/评论数/时间排;
                  赞数由后台**有限次刷新** (14 天/4 次); **取多少由调用方决定** —— limit 直接生效 +
                  offset 翻页, 可选 include_body 带正文 — 2026-10-18 客户实测缺口) /
-                 **vibe_post_body** (单条帖正文按 post_id 精确取 —— 榜上选中的帖回头补读;
+                 **vibe_post_body** [已移除 2026-10-19: 正文已默认返回] (原: 单条帖正文按 post_id 精确取 —— 榜上选中的帖回头补读;
                  `vibe_sub_corpus` 的 cursor 是开区间, 撞不到指定帖 — 2026-10-18)
   账号养号 6:   vibe_account_ramp (养号体检 + 路线建议 — "karma 不够怎么办"的可执行答案) /
                   **vibe_warmup_subs** (养号社区清单: 梗图/猫狗/问答等无门槛高互动社区,
@@ -46,10 +49,10 @@
   库存清理 1:   vibe_pool_purge (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
   供给动作 1:   vibe_pair_exclude (声明「这个词, 但不要在那个 sub」—— (词 x sub) 排除格;
                 服务端只执行不决策; 证据见 todo.supply.stats.pairs 的 hint)
-  语料面 1:     vibe_sub_corpus (逐贴全量扫描某 sub 的**本地语料** — "高精度人群 sub → 全量扫贴
+  语料面 1:     vibe_sub_corpus [旧名→vibe_sub_posts(order=new)] (逐贴全量扫描某 sub 的**本地语料** — "高精度人群 sub → 全量扫贴
                 → agent 自己提炼 kw" 的入口; 服务端零语义: 只确定性翻页, 不筛选/不排序/不抽词;
                 2026-09-21 owner: 「机械抽词不应该存在, 要不就是 agent 去做」)
-  触达助手 6:   vibe_sub_safety (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
+  触达助手 6:   vibe_sub_safety [旧名→vibe_community(kind=safety)] (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
                   AutoMod 单列标"不确定"; 抽样率是参考权重, **不是安全保证**) /
                   vibe_outreach_advice (这条线索能不能回 + ≤18 词价值优先草稿; 四层判定) /
                   **vibe_outreach_declare** (声明已发: 复制草稿即调它 → 进"待确认", 零网络;
@@ -1040,6 +1043,14 @@ def _extract_key(headers: Mapping[str, str] | None) -> str:
 def _retired(tool: str, hint: str) -> dict:
     return {"ok": False, "error": "tool_removed", "tool": tool,
             "message": "%s 已于 2026-10-19 下线（养号功能整组移除）。%s" % (tool, hint),
+            "sunset": "2026-10-19"}
+
+
+def _removed(tool: str, reason: str, hint: str = "") -> dict:
+    """工具被**删除**（不是合并到别处）。与 _moved 分开：这里没有 replacement。"""
+    return {"ok": False, "error": "tool_removed", "tool": tool,
+            "message": "%s 已于 2026-10-19 移除。%s%s"
+                       % (tool, reason, ("。" + hint) if hint else ""),
             "sunset": "2026-10-19"}
 
 
@@ -6812,6 +6823,19 @@ def vibe_sub_safety(
     sub: str,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    """【已合并 2026-10-19】改用 vibe_community(kind="safety", sub=...)。
+
+    社区安全参考数据（触达前看规则边界），参数只有 sub。
+    """
+    return _moved("vibe_sub_safety", "vibe_community",
+                  {"kind": "safety", "sub": sub})
+
+
+
+def _community_safety_impl(
+    sub: str,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """查某个 subreddit 的**安全参考数据** (触达助手 P1 — 2026-09-14)。
 
     用途: 客户要在某条帖下发评论/回评论前, 判断"这个社区对回帖有多严"。
@@ -6860,6 +6884,22 @@ def vibe_commenter_profile(
     limit: int = 100,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    """【已合并 2026-10-19】改用 vibe_community(kind="profile", author=...)。
+
+    看某人在哪些社区活跃 + 库内战况；focus_sub 可限定对标社区。
+    """
+    return _moved("vibe_commenter_profile", "vibe_community",
+                  {"kind": "profile", "author": author, "focus_sub": focus_sub,
+                   "limit": limit})
+
+
+
+def _community_profile_impl(
+    author: str,
+    focus_sub: str = "",
+    limit: int = 100,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """**某个人在哪些社区活跃** + 他在我们库里的战绩 (owner: "这 4 人在哪些 sub 活跃")。
 
     两条线各说一半:
@@ -6882,7 +6922,63 @@ def vibe_commenter_profile(
 
 
 @mcp.tool()
+def vibe_community(
+    kind: str = "commenters",
+    sub: str = "",
+    author: str = "",
+    focus_sub: str = "",
+    limit: int = 20,
+    min_n: int = 3,
+    min_avg: float = 0.0,
+    sort: str = "total",
+    include_bots: bool = False,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """社区与人的读面（2026-10-19 合并 vibe_top_commenters + vibe_commenter_profile + vibe_sub_safety）。
+
+    kind="commenters"（默认）: 社区头部评论者（需 sub）。
+      min_n / min_avg / sort / include_bots 控制筛选与排序。
+    kind="profile":            某人在哪些社区活跃 + 库内战绩（需 author）；
+      focus_sub 可限定对标社区。
+    kind="safety":             社区安全参考数据（需 sub）——触达前看规则边界。
+
+    三者的共同点：都是"看社区里的人/规则"，不是"看帖子"（帖子用 vibe_sub_posts）。
+    """
+    _k = (kind or "commenters").strip().lower()
+    if _k == "commenters":
+        return _community_commenters_impl(sub, limit=limit, min_n=min_n, sort=sort,
+                                          min_avg=min_avg, include_bots=include_bots,
+                                          headers=headers)
+    if _k == "profile":
+        return _community_profile_impl(author, focus_sub=focus_sub, limit=limit, headers=headers)
+    if _k == "safety":
+        return _community_safety_impl(sub, headers=headers)
+    return _err("kind 只支持 commenters / profile / safety，收到 %r" % kind,
+                'pass kind="commenters" (sub), "profile" (author) or "safety" (sub)')
+
+
+
+@mcp.tool()
 def vibe_top_commenters(
+    sub: str,
+    limit: int = 20,
+    min_n: int = 3,
+    sort: str = "total",
+    min_avg: float = 0.0,
+    include_bots: bool = False,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_community(kind="commenters", sub=...)。
+
+    筛选参数（min_n / min_avg / sort / include_bots）原样保留。
+    """
+    return _moved("vibe_top_commenters", "vibe_community",
+                  {"kind": "commenters", "sub": sub, "limit": limit, "min_n": min_n,
+                   "sort": sort, "min_avg": min_avg, "include_bots": include_bots})
+
+
+
+def _community_commenters_impl(
     sub: str,
     limit: int = 20,
     min_n: int = 3,
@@ -6942,7 +7038,73 @@ def vibe_top_commenters(
 
 
 @mcp.tool()
+def vibe_sub_posts(
+    sub: str,
+    order: str = "score",
+    window_days: int = 90,
+    limit: int = 20,
+    offset: int = 0,
+    cursor: str = "",
+    body_max_chars: int = 4000,
+    refresh: bool = False,
+    refresh_max: int = 50,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """某社区帖子的**统一读面**（2026-10-19 合并 vibe_sub_top_posts + vibe_sub_corpus）。
+
+    order:
+      · "score"（默认）/ "comments" — 服务端排序（榜）。翻页用 `offset`。
+      · "new" / "old"              — **服务端零语义时间翻页**（排序归你，自己排）。
+                                    翻页用 `cursor`（原样传回上一页的 next_cursor）。
+    window_days: 时间窗（默认 90；0 = 不限时间，扫全库）。
+    limit:       返回条数。**控制体积用 limit，不用砍字段** ——
+                 本工具**默认返回完整帖（含正文）**，不再有 include_body 开关。
+
+    为什么合并：两者只差"按什么排序"和"时间窗"，本质是同一件事；
+    原 vibe_sub_corpus 的零语义翻页、原 top_posts 的服务端排序都原样保留。
+
+    计费：拿到完整帖 = 领取一条线索（与 vibe_leads 同一口径，按条去重）。
+    """
+    _o = (order or "score").strip().lower()
+    if _o in ("score", "comments"):
+        return _posts_ranked_impl(sub, window_days=window_days, limit=limit, sort=_o,
+                                  offset=offset, include_body=True,
+                                  body_max_chars=body_max_chars,
+                                  refresh=refresh, refresh_max=refresh_max,
+                                  headers=headers)
+    if _o in ("new", "old"):
+        return _posts_cursor_impl(sub, cursor=cursor, limit=limit, include_body=True,
+                                  order=_o, max_body_chars=body_max_chars, headers=headers)
+    return _err("order 只支持 score / comments / new / old，收到 %r" % order,
+                'pass order="score" (ranked) or "new"/"old" (time cursor)')
+
+
+
+@mcp.tool()
 def vibe_sub_top_posts(
+    sub: str,
+    window_days: int = 90,
+    limit: int = 20,
+    sort: str = "score",
+    offset: int = 0,
+    include_body: bool = False,
+    body_max_chars: int = 4000,
+    refresh: bool = False,
+    refresh_max: int = 50,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_sub_posts(order="score"|"comments")。
+
+    现在默认返回完整帖（含正文），不再需要 include_body；翻页用 offset。
+    """
+    return _moved("vibe_sub_top_posts", "vibe_sub_posts",
+                  {"sub": sub, "order": sort, "window_days": window_days,
+                   "limit": limit, "offset": offset},
+                  "现在默认返回完整帖（含正文）")
+
+
+
+def _posts_ranked_impl(
     sub: str,
     window_days: int = 90,
     limit: int = 20,
@@ -7030,24 +7192,14 @@ def vibe_post_body(
     max_chars: int = 8000,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
-    """**单条帖的正文** —— 按 `post_id` 精确取（2026-10-18，客户需求）。
+    '''【已移除 2026-10-19】正文不再需要单独取 —— vibe_sub_posts 默认就带正文。
 
-    为什么需要它：`vibe_sub_top_posts(include_body=true)` 解决"拉榜时就地读几条"，但
-    分页拉榜后想**回头补读某一条**时，`vibe_sub_corpus` 帮不上忙 —— 它的 cursor 是
-    `(created_utc, post_id)` 的**开区间**，语义是"从这一页之后继续翻"，不是"定位到某条"。
-    拿时间戳去撞目标帖是概率性的，写不进自动化流程。本工具按 id 直取。
-
-    参数:
-      post_id    帖子 id（`t3_` 前缀会自动去掉；也能接受含 /comments/<id>/ 的 URL）
-      sub        可选：传了就校验这条帖确实属于该社区（防 id 用错社区）
-      max_chars  截断上限（默认 8000，上限 20000）
-
-    返回: post_id / sub / title / author（已清洗 `Score: N` 污染）/ url / score / comments /
-    created_utc / age_h / `body`（**null = 没有正文**）/ body_len / body_truncated /
-    body_status ∈ ok|removed|deleted|link_only|missing。
-
-    免费（纯读桶），与 `vibe_sub_corpus` / `vibe_sub_top_posts` 同口径。
-    """
+    原来的场景是"拉榜默认不带正文，补读要按 id 直取"。现在拉取时就带全字段，
+    这个补读工具没有场景了：要某条帖的正文，直接在你拉列表的结果里找它。
+    '''
+    return _removed("vibe_post_body",
+                    "vibe_sub_posts 现在默认返回完整帖（含正文），不需要按 id 补读",
+                    "在你的 vibe_sub_posts 结果里按 post_id 找那条")
     _require_auth_read(headers)
     _ensure_schema()
     from vibedollar_v2.pipeline import post_store as _ps
@@ -7673,6 +7825,26 @@ def _kw_pair_exclude_impl(
 
 @mcp.tool()
 def vibe_sub_corpus(
+    sub: str,
+    cursor: str = "",
+    limit: int = 200,
+    include_body: bool = False,
+    order: str = "new",
+    max_body_chars: int = 1200,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_sub_posts(order="new"|"old", cursor=...)。
+
+    零语义时间翻页没变（排序归 agent），现在默认带正文，cursor 原样传回即可。
+    """
+    return _moved("vibe_sub_corpus", "vibe_sub_posts",
+                  {"sub": sub, "order": order, "cursor": cursor,
+                   "limit": limit, "body_max_chars": max_body_chars},
+                  "现在默认返回完整帖（含正文）")
+
+
+
+def _posts_cursor_impl(
     sub: str,
     cursor: str = "",
     limit: int = 200,
