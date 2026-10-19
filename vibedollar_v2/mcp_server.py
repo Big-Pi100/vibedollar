@@ -4034,7 +4034,7 @@ def vibe_score(
     - irrelevant: 记反馈 → 每日聚合为该候选关联词的 avg_score 降权分信号
       (vibe_keywords 可读 — avg_score 越低 = 该词被标不相关的候选越多);
       词是否退役由 agent 决定 (vibe_keyword_remove)。服务端不做自动降权执行。
-    - 候选本身免费 (vibe_leads 不扣费)。评分请先读 vibe_leads 返回的
+    - **评分动作本身不扣费**（计费发生在 vibe_leads 首次领取时，不是评分时）。评分请先读 vibe_leads 返回的
       body 正文 (不是只看 title) — 判断依据越完整, 你的词表越准。
 
     override (2026-09-11 §13 跨端模型, owner 定调「两端重复以 app 为准」):

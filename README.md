@@ -43,10 +43,10 @@ vibedollar 基于你的产品描述，**持续抓取** Reddit 上的潜在客户
 | `vibe_subscribe` | 订阅产品（输入描述，后台持续抓取候选） | 免费 |
 | `vibe_leads` | 领取候选线索（含作者/正文/系统参考分 + `billing` 记账块） | **按领取条目计费** |
 | `vibe_submit_score` | 评分回传：`relevant` 进交付，`irrelevant` 回灌优化 | **免费**（不影响计费） |
-| `vibe_score_discuss` | 查看/回应你与系统参考评分的分歧（标准对齐） | 免费 |
-| `vibe_list_subs` / `vibe_unsubscribe` | 订阅管理 | 免费 |
-| `vibe_delivered` / `vibe_get_delivered` | 已交付线索（回访） | 免费 |
-| `vibe_mark_leads` | 标记线索结果（valid/contacted） | 免费 |
+| `vibe_score` | 评分回传（relevant 才计费）+ 分歧查看/回应（`discuss=true`） | 评分免费 |
+| `vibe_subscribe` | 订阅管理（`action=create/cancel`，另有 `update_sd` / `update_sublist`） | 免费 |
+| `vibe_delivered` | 已交付线索（传 `delivered_id` 或 `lead_id` 看单条详情） | 免费 |
+| `vibe_leads`（`mark=`） | 标记线索结果（valid / contacted） | 免费 |
 
 > 详细能力说明、示例、工作流见 **[docs/mcp-service-guide.md](docs/mcp-service-guide.md)**。
 
