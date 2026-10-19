@@ -166,7 +166,14 @@ def claim_sql(scope_filter: str, claimable: str, claimable_p: str,
         "WITH pool AS ("
         " SELECT id, first_claimed_at, score, subreddit, status, claimed_by,"
         " " + rank_col_sql(fresh_cutoff) + " AS rr"
-        " FROM lead_pool WHERE " + scope_filter + ")"
+        # 2026-10-19: 养号功能下线（见 docs/mcp-tool-consolidation-plan-20261019.md §4.6）。
+        #   track_type 在本文件里一直是**返回列**（TRACK_IDX=14），WHERE 里**从没过滤过** ——
+        #   领取端只是靠它分流计费口径。养号下线后如果不加这道过滤，
+        #   lead_pool 里存量的 92,017 条 track_type='warmup' 会**混进正常线索领取**，
+        #   用户花钱领到的"客户线索"可能是养号社区的梗图帖。
+        #   保留第 14 列不动（RETURNING 列数 = 解包元数 的契约不受影响），只让 warmup 行选不出来。
+        " FROM lead_pool WHERE " + scope_filter +
+        " AND COALESCE(track_type,'outreach')='outreach')"
         " , cand AS ("
         " SELECT id, rr, COALESCE(first_claimed_at,'') AS fca0 FROM pool"
         " WHERE " + claimable +

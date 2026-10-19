@@ -821,15 +821,18 @@ def run_product_pipeline(sub_id: int, cfg=None) -> dict:
     if not info or info["status"] != "active":
         return {"ok": False, "err": "sub not found/inactive", "sub_id": sub_id}
 
-    # 2026-09-24 (养号归一化深度 2): 养号订阅**走养号帖匹配** —— 它没有词表, 也不需要 product_id;
-    #   但产出同样进 lead_pool(track_type='warmup')、同样由 vibe_leads 领取 (共用轮转与新鲜层)。
+    # 2026-10-19: 养号功能整组下线（owner 定调，见 docs/mcp-tool-consolidation-plan-20261019.md §4.6）。
+    #   原来这里分流到 warmup_match 跑养号帖匹配 → 产出进 lead_pool(track_type='warmup')。
+    #   功能已下线：**不再取货**，返回 skipped（不再产生新行）。
+    #   存量 92,017 行由 lead_order.claim_sql 的 track_type 过滤挡在领取之外，
+    #   数据保留可回溯（删除会碰 RETURNING 列数契约，且只占 0.38% 空间）。
     try:
         from vibedollar_v2.pipeline import warmup_sub as _ws
         if _ws.is_warmup_sub_id(sub_id):
-            from vibedollar_v2.pipeline import warmup_match as _wm
-            return _wm.run(sub_id, t0=t0)
-    except Exception as e:  # noqa: BLE001 — 分流失败不该把整轮管线打挂
-        return {"ok": False, "err": "warmup route failed: %s" % str(e)[:120], "sub_id": sub_id}
+            return {"ok": True, "skipped": "warmup_retired", "sub_id": sub_id,
+                    "note": "养号功能已下线（2026-10-19），不再取货"}
+    except Exception:  # noqa: BLE001 — warmup_sub 后续会移除，import 失败也要继续走主线
+        pass
 
     pid = _product_id(sub_id)
     if pid is None:
