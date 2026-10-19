@@ -175,13 +175,49 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 
 | 工具 | 说明 |
 |---|---|
-| `vibe_keyword_edit` | `action="add" | "remove" | "exclude_pair" | "log_opt"`；**只保留批量入口** `items=[...]`，加一个词就是 `items=["词"]` |
+| **`vibe_keyword_edit`** | 唯一的**写**入口：`action` + `items` + `source` + `note` |
+| **`vibe_keywords`** | 唯一的**读**入口：词表（`status=` 过滤）+ `history=True` 拿变更史 |
 
-> **为什么不保留 `vibe_keyword_add` / `_add_batch` / `_remove`**（2026-10-19 owner 定调）：
-> 调用方全是 agent，不存在"必须单条手动"的场景；单条只是批量的 `n=1`。
+> **为什么不保留 `vibe_keyword_add` / `_add_batch` / `_remove` / `vibe_pair_exclude` / `vibe_opt_log`**
+> （2026-10-19 owner 定调）：调用方全是 agent，不存在"必须单条手动"的场景；单条只是批量的 `n=1`。
 > 一个入口 = 一份校验 = 一处限流，不会出现"加单个漏了去重、批量没走审计"的分叉。
->
-> 读面合并进 `vibe_keywords`（词表 + `history=True` 变更史）——**读**只有一处，**写**只有一处。
+
+**合并必须保住的参数**（实测原签名，不能丢）：
+
+| 原工具 | 原参数 | 合并后落点 |
+|---|---|---|
+| `vibe_keyword_add` | `kw`, `kw_type`, `source`, `note` | `items[].kw` / `items[].kw_type` / `source` / `note` |
+| `vibe_keyword_add_batch` | `keywords[]`, `source`, `note` | 同上（单条 = 长度 1 的 `items`） |
+| `vibe_keyword_remove` | `kw`, `force`, `note`, `purge_pool` | `items[].kw` / `items[].force` / `note` / `items[].purge_pool` |
+| `vibe_pair_exclude` | `kw`, `sub`, `mode`, `note` | `items[].kw` / `items[].sub` / `items[].mode` / `note` |
+| `vibe_opt_log` | `outcome`, `reason`, `n_new_kw`, `n_replaced` | `action="log_opt"` 时的 `items[0]` 字段 |
+| `vibe_keywords` | `status` | `vibe_keywords(status=)` |
+| `vibe_kw_history` | `limit` | `vibe_keywords(history=True, limit=)` |
+
+**完整签名**
+
+```
+vibe_keyword_edit(
+    action,           # add | remove | exclude_pair | log_opt
+    items=[...],      # 对象数组，结构随 action 变（见下表）
+    source="user",    # user（用户/agent 手动）| auto（编排器生成）—— 溯源字段，必须保留
+    note="",          # 变更备注，落 kw_change_log
+)
+```
+
+| action | `items[]` 每项的结构 |
+|---|---|
+| `add` | `{"kw": "词", "kw_type": "phrase|keyword"}` |
+| `remove` | `{"kw": "词", "force": false, "purge_pool": false}` |
+| `exclude_pair` | `{"kw": "词", "sub": "社区", "mode": "..."}` |
+| `log_opt` | `{"outcome": "...", "reason": "...", "n_new_kw": 3, "n_replaced": 1}` |
+
+> **`source` 为什么不能丢**：它是**数据溯源**（这个词是用户加的、还是编排器自动生成的），
+> 不是行为区分。丢了之后 `kw_change_log` 无法区分人工/自动，优化器就没法判断"这条要不要动"。
+
+> **为什么 `items` 用对象数组而不是扁平参数**：`kw_type` 只对 add 有意义、
+> `force`/`purge_pool` 只对 remove 有意义 —— 塞进顶层签名会变成 10+ 个大部分时候用不到的参数。
+> 对象数组让每个 action 只带自己那几个字段，且天然批量。
 
 ### 内容探索（2）
 
@@ -277,7 +313,7 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 | `vibe_submit_score` | `vibe_score(scores=[...])` |
 | `vibe_score_discuss` | `vibe_score(discuss=True)` |
 | `vibe_keyword_add` / `vibe_keyword_add_batch` | `vibe_keyword_edit(action="add", items=[...])`（单条 = `items=["词"]`） |
-| `vibe_keyword_remove` | `vibe_keyword_edit(action="remove", items=[...])` |
+| `vibe_keyword_remove` | `vibe_keyword_edit(action="remove", items=[{"kw": ...}])` |
 | `vibe_kw_history` | `vibe_keywords(history=True)` |
 | `vibe_pair_exclude` | `vibe_keyword_edit(action="exclude_pair")` |
 | `vibe_sd_update` | `vibe_subscribe(update_sd=)` |
@@ -302,7 +338,7 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 | `vibe_perf` | `vibe_doctor(what="perf")` |
 | `vibe_supply_status` | `vibe_doctor(what="supply")` |
 | `vibe_pool_purge` | `vibe_doctor(what="purge")` |
-| `vibe_opt_log` | `vibe_keyword_edit(action="log_opt", outcome=, reason=, n_new_kw=)` —— **保留能力**：skill 包的 kw_mine / kw_opt 工作流依赖它记账 |
+| `vibe_opt_log` | `vibe_keyword_edit(action="log_opt", items=[{"outcome":..., "reason":..., "n_new_kw":...}])` —— **保留能力**：skill 包的 kw_mine / kw_opt 工作流依赖它记账 |
 | `vibe_post_body` | **删除**（正文已在拉取结果里；只有 post_id 想单取的场景由 `vibe_sub_corpus(post_id=)` 兜底，见 §7.5） |
 | 其余（`vibe_leads` / `vibe_delivered` / `vibe_keywords` / `vibe_register` / `vibe_balance` / `vibe_set_notify` / `vibe_subscribe` / `vibe_recover_lead` / `vibe_app_bootstrap` / `vibe_bundle` / `vibe_delivery`） | 保留原名 |
 
