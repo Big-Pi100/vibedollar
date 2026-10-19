@@ -35,7 +35,7 @@ pg_backup.sh[OR9S]: F:PG 分层备份: 每日只备不可再生层(元数据 8%)
 a1_judge_audit.py[TQ8S]: F:判真质量复核(抽样真值法): 数据源 pipeline_leads, 审计"服务端判 relevant"的池内假阳性率 | R:- | A:--limit/--sample | S:判真已单点化到服务端 vibe_submit_score, 本工具只复核不重判、不再现场 claim
 ab_rejudge_alphaandbetausers_20260921.json[FD3T]: F:一次性 A/B 复判结果快照(alpha 与 beta 用户, 2026-09-21) | R:- | A:- | S:历史快照, 不参与运行时逻辑; 重新生成会改变内容, 属预期而非漂移
 approve_drafts.py[OB7S]: F:邮件草稿审批 CLI(--list/--show/--approve/--reject), 人工保留最终审批权 | R:- | A:--list --show --approve --reject --reason | S:审批是人工闸门 —— 脚本只改 draft→approved 状态并写 decisions, 不代替人判断内容
-asset-versions.json[FV5S]: F:站点资产版本清单(?v= 缓存击穿用) | R:code:scripts/check_asset_versions.py | A:- | S:内容由 check_asset_versions.py --update 生成, 不要手改; 哈希按仓库存储形态(CRLF→LF 归一)计算, 否则 Windows 与 CI 结果不一致
+asset-versions.json[FV5S]: F:站点资产版本清单(?v= 缓存击穿用) | R:code:scripts/check_asset_versions.py | A:- | S:由 check_asset_versions.py --update 生成不要手改; 哈希按 CRLF→LF 归一算(否则 Windows 与 CI 不一致); 改 JS/CSS 必须先 bump 页面 ?v= 再 --update, 否则脚本拒绝
 backfill_account_kind.py[DB6T]: F:account_kind 回填(internal/test/customer): 按 is_marketing、key 前缀、显式测试邮箱分类 | R:- | A:internal/test/customer | S:3 个 qq/126 测试账号按真实客户对待, 不特殊排除; test 含 email 为空或 created_at 为 NULL 的批量种子
 backfill_case_url.py[DB6S]: F:存量案例官网 URL 回填: 抓 Starter Story 页面提取 Visit 链接写回 case.url | R:- | A:--dry | S:只补空值(幂等, 不覆盖已有); 解析规则必须与 starterstory_provider.parse_sections 的 website 规则一致, 否则两侧口径漂移
 backfill_competitor.py[DB6T]: F:竞品标签回填: 只给案例库内真实竞品打 is_competitor/competitor_type | R:- | A:gummysearch/scalestack | S:不在库的竞品不造案例(不在库=不参与营销选材); 已有标记不覆盖(人工改的优先级更高); scalestack 是已确认误判, 显式标 false 防再误判
@@ -47,7 +47,6 @@ backfill_sd_json.py[DB8S]: F:修复 product_subs.sd_json/product_en 被 PG 迁�
 backfill_sub_catalog.py[DB9L]: F:sub 目录体量回填 + 语料一次性入池（C2/C3 阶段的主体工具，433 行） | R:code:scripts/pool_phase_supervisor.sh | A:--tier/--apply/--json | S:C2 阶段由 pool_phase 接力循环调用，撞 429 必须停批等下轮；不带 --apply 时只量体不入池
 backfill_sub_domain.py[DB6S]: F:存量订阅官网域名回填（email-sub-linkage-fix 第 3 步） | R:- | A:- | S:只对已有订阅做，探测官网后 UPDATE product_subs.domain；上游解析规则与其他 url 提取工具需共享同一口径
 backfill_sub_list.py[DB6T]: F:v2.2 sub 清单存量回填（彻底 sub 锚点上线前，现有订阅无 sub_list） | R:- | A:- | S:这是锚点改造的过渡件；锚点上线后新订阅由订阅流程直接写 sub_list，不要再靠本脚本补
-backfill_warmup_comments.py[DB6T]: F:给养号社区补评论语料（养号社区不在任何订阅里，靠常规取货抽不到） | R:- | A:--limit | S:养号社区不在订阅清单内——不要指望 P2 轮转会把它们的评论拉下来
 backtest_intent_moves.py[TQ7T]: F:回测已存草稿的「动作」与帖子意图是否匹配（只读） | R:- | A:- | S:只读不改库；两条被版主删掉的草稿不计入失败统计（owner 定调）
 batch_unsub_invalid.py[OB6T]: F:批量退订不符合订阅的账号（2026-08-30 修正后走纯公网 MCP） | R:- | A:- | S:退订必须调公网 vibe_unsubscribe，不能直连 DB 改状态——否则会绕过计费与通知
 blind_audit.py[TQ8S]: F:盲测写审计——把"只读不写"从口头承诺变成可核验的事实 | R:- | A:- | S:背景是 2026-09-21 事故：一个被要求只读的任务实际写了数据；本工具用来事后核验写入面
@@ -70,16 +69,16 @@ compare_v22_observation.py[TA7S]: F:v2.2 观察期对比：锚点化（词表 ×
 competitor_discovery.py[DA7M]: F:竞品自动发现器：从公开信号捕获候选竞品，补人工名单的盲区 | R:- | A:- | S:发现结果只是候选，进 competitor-tools.json 前必须人工确认——自动写名单会把噪声当竞品
 competitor_pricing_check.py[DA7S]: F:竞品定价核对：官网定价 vs 数据源 competitor-tools.json | R:- | A:- | S:对比页价格对外可见，定价一变就会被引用；校验失败要人工判断是官网改了还是抓取坏了
 content_planner.py[DA8L]: F:A3 选题器：pipeline_leads → 内容选题（写 articles 表 draft） | R:code:vibedollar_v2/pipeline/post_store.py | A:- | S:产出落在 draft 状态，不自动发布；选题口径由设计 P2-A3 定义，改口径要看那份设计
-deploy_python.py[OV9L]: F:Python/脚本变更的规范部署：LF 归一、自动刷 systemd-scripts.json、双端 md5 自证、blue/green 零停机重启 | R:code:scripts/systemd-scripts.json,code:deploy/mcp-server.service,code:scripts/check_systemd_scripts.py | A:--check-only / 文件列表 | S:禁止手工 scp —— 它上传 Windows 工作区字节会把 CRLF 带上 Linux；blue/green 路径会**读 mcp-server.service 的 ExecStart** 起临时实例，不另拄一份；pipeline/* 只在反向期望集里比存在性不比 md5
+deploy_python.py[OV9L]: F:Python/脚本变更的规范部署：LF 归一、自动刷 systemd-scripts.json、双端 md5 自证、blue/green 零停机重启 | R:code:scripts/systemd-scripts.json,code:deploy/mcp-server.service,code:scripts/check_systemd_scripts.py | A:--check-only / 文件列表 | S:禁止手工 scp；blue/green 读 mcp-server.service 的 ExecStart 起临时实例；**2026-10-19 修保活实例三处：_stop_keepserve 必查 rc（原来失败静默）、_sweep_stale_keepserve 扫全量（只停本次的无法自愈）、_verify_single_listener 端口必单一监听（残留实例会同端口分流请求，实测一个活了 15h）**
 
 ===E:/vibedollar/templates/===
 competitor-page.template.html[FU6S]: F:竞品对比页的 HTML 模板（供生成器填充） | R:code:scripts/gen_competitor_page.py | A:- | S:模板占位符与生成器的字段名要一致，否则生成页会出现未替换的占位符
 
 ===E:/vibedollar/vibedollar_v2/===
 README.md[SG7S]: F:v2 项目说明：定位（输入产品→输出客户）与核心闭环 | R:- | A:- | S:方案文档在 docs/vibedollar-产品重构方案-v1.md；本 README 不是最新口径的真源
-mcp_server.py[EU9L]: F:MCP 服务主体（8478 行，58 个 vibe_* 工具）：账户计费、订阅线索、误杀回收、数据导出、词表管理、热帖榜、知识库 | R:code:vibedollar_v2/pipeline/db.py,code:vibedollar_v2/pipeline/post_store.py,code:deploy/mcp-server.service | A:--transport http --port 8769 --reuse-port | S:2026-09-05 P3 起服务端零 LLM（判真/打分全在调用方 agent）；文件头同时写着"工具 51 个"与"工具面 58 个"——口径以实际注册为准；vibe_keywords 系列三个工具内部会自动落 kw_change_log
+mcp_server.py[EU9L]: F:MCP 服务主体（58 个 vibe_* 工具）：账户计费、订阅线索、误杀回收、数据导出、词表管理、热帖榜、知识库 | R:code:vibedollar_v2/pipeline/db.py,code:vibedollar_v2/pipeline/post_store.py,code:deploy/mcp-server.service | A:--transport http --port 8769 --reuse-port | S:2026-09-05 起服务端零 LLM；**2026-10-19 养号整组下线：vibe_warmup_*/vibe_account_ramp 变 _retired stub（保留原签名 + 返回 tool_removed + 替代路径）；vibe_subs 不再调 warmup_sub.ensure —— 它每次调用都会幂等创建/激活养号订阅，会把已 cancelled 的重新拉起来**
 subname.py[DG6T]: F:sub 名归一化工具（修旧写法 s.lstrip("r/") 的字符集语义 bug） | R:code:vibedollar_v2/pipeline/sub_system.py | A:- | S:lstrip 的参数字符集语义会剥离**所有前导** 'r' '/' 字符 —— 剥 'r/rust' 会变 'ust'；必须用本模块的归一化，不要手写 lstrip
-v3_scheduler.py[AW9L]: F:调度器主循环：10 条腿（sub 拉取 / 新词表插队 / 新鲜层匹配 / 超时释放 / 热度刷新 / 管线 / 每日 / 储备巡检）+ 3 个独立守护线程（heartbeat / comment-sweep / bulk-pull） | R:code:vibedollar_v2/pipeline/sub_pull.py,code:vibedollar_v2/pipeline/heat_refresh.py,code:deploy/v3-backend.service | A:--daemon | S:主循环每轮 sleep 60s，**任何一条腿同步阻塞都会连带打慢所有短周期腿**（实测把 25 个 sub 的评论轮转放在主循环里，循环从 31 轮/h 掉到 18 轮/h）→ 重活必须挂到独立线程；heartbeat 是固定 60s 的独立线程，它只证明**进程活着**、不代表主循环健康 —— 判断调度是否卡滞要看 pull 事件的间隔，不是看 tick
+v3_scheduler.py[AW9L]: F:调度器主循环：10 条腿（sub 拉取 / 新词表插队 / 新鲜层匹配 / 超时释放 / 热度刷新 / 管线 / 每日 / 储备巡检）+ 3 个独立守护线程（heartbeat / comment-sweep / bulk-pull） | R:code:vibedollar_v2/pipeline/sub_pull.py,code:vibedollar_v2/pipeline/heat_refresh.py,code:deploy/v3-backend.service | A:--daemon | S:主循环每轮 sleep 60s，**任何一条腿同步阻塞都会打慢所有短周期腿**（实测循环从 31 轮/h 掉到 18 轮/h）→ 重活必须挂独立线程；heartbeat 只证明进程活着、不代表主循环健康（判断卡滞看 pull 事件间隔）；**2026-10-19：HEAT_REFRESH_INTERVAL 1800→900（aging 需 1592/h，BATCH500×4=2000/h）；删养号复查腿（每 6h）；active 订阅查询去掉 track_type='warmup'**
 
 ===E:/vibedollar/vibedollar_v2/docs/===
 benchmark-20260816.md[SG3T]: F:2026-08-16 性能基准记录快照 | R:- | A:- | S:历史数据，不代表当前性能
@@ -95,19 +94,19 @@ commitment_guard.py[DW7S]: F:V3 承诺日线守卫：检测每日最低量承诺
 db.py[PC9L]: F:V3 核心 DB 抽象：连接池 + 最小 PG 规范化（? → %s、INSERT OR IGNORE → ON CONFLICT DO NOTHING 等） | R:code:vibedollar_v2/pipeline/post_store.py | A:VIBEDOLLAR_DB_MODE / VIBEDOLLAR_PG_DSN | S:2026-09-06 已移除 SQLite 双后端，db_conn() **恒 PG** —— 但保留方言规范化层（SQLite 风格 SQL 仍可写），不要因为"双模式已删"就把规范化也拆了；历史上的硬编码兜底 DSN 已按安全要求移除，环境里没 DSN 就直接连不上，不要加回去
 desc_fetch.py[DB7S]: F:补全产品描述：vibe_subscribe 只存产品名时，把 product_en / sd_json 拉回来 | R:- | A:- | S:不补则打分没有供需上下文，匹配质量会系统性下降
 feedback.py[DA7M]: F:v2 扩词优化反馈：把线索结果回灌成词表调整信号 | R:code:vibedollar_v2/pipeline/optimizer.py | A:- | S:反馈是优化的输入，不是直接改词表 —— 改词表要走 optimizer 的闸门
-heat_refresh.py[DB9S]: F:帖子热度刷新腿：按榜上名次挑候选、按 id 批量回洒当前赞数、单调回写 | R:code:vibedollar_v2/pipeline/post_store.py,code:vibedollar_v2/v3_scheduler.py | A:BATCH=100 / HEAT_TOP_K=100 / /posts/ids 每 50 个 id 一次 | S:post_store.score 是**首次入库快照**（upsert_posts 用 INSERT OR IGNORE，全仓没有任何 UPDATE post_store.score）→ 抓到时 2 赞涨到 500 赞库里永远是 2；旧口径按 created_utc DESC 挑导致每轮只选中全局最新的 100 条（实测 400 条全落在帖龄 0–2h、只覆盖 77/215 个 active sub，而用户看的是 sort=score 的榜头，两者几乎不重叠）；上游**无法按分数排序**（sort 只接受 asc|desc，sort_type 只接受 default|created_utc），热榜只能本地排名后按 id 回洒
+heat_refresh.py[DB9S]: F:帖子热度刷新腿：aging 队列优先（全库 48-72h）→ 榜上队列补位；按 id 批量回洒赞数、单调回写 | R:code:vibedollar_v2/pipeline/post_store.py,code:vibedollar_v2/v3_scheduler.py | A:BATCH=500 / CHUNK=300 / interval 900s / HEAT_TOP_K=100 | S:post_store.score 是**首次入库快照**（全仓无 UPDATE），所以**绝不能用 score 筛回刷候选** —— 快照 1 赞实际 500 赞的爆款会被永久排除（逻辑循环）；上游不支持按分数排序，热榜只能本地排名后按 id 回洒；**chunk 300 的依据：350 个 id 单请求 2.08s 全返，而 50 要 7 连发 14.66s；422 按请求频率算、不按 payload，批次越小越容易撞**
 karma_obs.py[DO7S]: F:可观测 karma 监控：追踪账号 karma 值变化 | R:- | A:- | S:只做观测（批准做 1+2），**明确不做 OAuth**；不要在这里加需要授权的新数据源
 kw_utils.py[DG4T]: F:关键词工具：取词核心短语（词搜共用） | R:- | A:- | S:被多处共享，改取词规则会同时影响词搜与词表匹配两边
-lead_order.py[DB8M]: F:线索排序与配额分配：决定哪些线索先发、各订阅如何分摊 | R:code:vibedollar_v2/pipeline/billing.py | A:- | S:纯函数/常量、无 DB/IO（同 billing.py 的做法）—— 便于单测；在这里引入 IO 会直接碎掉那套测试
+lead_order.py[DB8M]: F:线索排序与配额分配：决定哪些线索先发、各订阅如何分摊；claim_sql 是领取 SQL 的唯一真源 | R:code:vibedollar_v2/pipeline/billing.py | A:- | S:纯函数/常量、无 DB/IO；**RETURNING 列数必须等于 vibe_leads 的解包元数（15）—— 改一边必崩**；**2026-10-19：WHERE 必须过滤 COALESCE(track_type,'outreach')='outreach' —— track_type 原来只是返回列(TRACK_IDX=14)，领取端靠它分流但不筛，养号下线后存量 9.2 万行会混进正常领取**
 lead_release.py[DW8M]: F:未判定（status='sent'）条目的超时自动释放 + 未判定闸门的**单一真源** | R:code:vibedollar_v2/v3_scheduler.py,code:vibedollar_v2/pipeline/lead_order.py | A:STALE_DAYS 默认 24h | S:闸门口径只在本模块定义 —— 其他腿要判"能不能再发"必须调这里，不要各自写一份；释放扫描是 10min 一次的全库兜底
 metrics.py[DO8L]: F:v2 指标采集（北极星数据源）：交付、命中、配额等运营指标 | R:code:vibedollar_v2/pipeline/post_store.py | A:- | S:这里有直接读 comment_store 统计 created_utc=0 的查询（诊断用，不是读路径）—— 修改 read-path 兜底规则时不要把它当反例误删
 monitoring.py[DO8M]: F:质量与规模化监控：数据源健康、熔断状态与埋点统计 | R:code:vibedollar_v2/v3_scheduler.py,code:vibedollar_v2/pipeline/run_log.py | A:circuit_state / update_circuit / record_source_stats | S:熔断是调度器各腿的共享闸门 —— arctic 熔断打开时所有腿都应跳过，不要在单腿里绕过
 optimizer.py[DA8L]: F:扩词与 sub 自适应优化器（方案 v4.1.1）：M2 承诺检查 + M3 优化触发 | R:code:vibedollar_v2/pipeline/feedback.py,code:vibedollar_v2/pipeline/word_pool.py | A:- | S:优化会改词表与 sub 清单 —— 它是唯一允许自动改的入口，其他路径不得直接写
-outreach_advice.py[DB8L]: F:敲门砖建议引擎（3081 行）：为每条线索生成开场/证据/草稿建议 | R:code:vibedollar_v2/pipeline/outreach_monitor.py | A:- | S:设计文档 docs/outreach-assistant-project-20260913.md；对外文案有保密红线（不得泄露关键词扩展方法、词表与阈值），生成内容落在 draft 不自动发
+outreach_advice.py[DB8L]: F:敲门砖建议引擎（3081 行）：为每条线索生成开场/证据/草稿建议 | R:code:vibedollar_v2/pipeline/outreach_monitor.py | A:- | S:设计文档 docs/outreach-assistant-project-20260913.md；对外文案有保密红线（不得泄露关键词扩展方法、词表与阈值），生成内容落在 draft 不自动发；**2026-10-19：_corpus_size_order（按评论语料量排头部评论者）从 warmup.py 搬到这里 —— 它与养号无关，只是原来借住在那个模块**
 outreach_monitor.py[DB8L]: F:敲门砖监控（1125 行）：回复率、频率控制与状态跟进 | R:code:vibedollar_v2/pipeline/outreach_advice.py | A:- | S:频率控制口径在 §10.7、列定义在 §13.4（同一份设计文档）—— 改发送频率必须同步改那两处，否则监控会失真
 post_driven_match.py[DA7S]: F:帖子驱动的匹配：以帖为起点反向找哪些订阅该看到它 | R:code:vibedollar_v2/pipeline/product_match.py | A:- | S:与 product_match 方向相反（那是以产品为起点）—— 两条路径的打分口径必须一致，否则同一对“产品×帖”两边得出不同结论
-post_store.py[PD9L]: F:post_store 仓库层（2516 行）：帖与评论的入库、水位推进、取舍与清理，以及热度榜与线索候选的查询 | R:code:vibedollar_v2/pipeline/db.py,code:vibedollar_v2/pipeline/providers/arctic_shift_provider.py | A:pull_sub / pull_comments_sub / upsert_posts / upsert_comments / heat_candidates / top_posts | S:upsert_posts 用 INSERT OR IGNORE（PG 归一为 ON CONFLICT DO NOTHING）→ **post_store.score 是首次入库快照，全仓没有一处 UPDATE**（热度靠 heat_refresh 另路回洒）；pull_sub/pull_comments_sub 的 `order` 参数是**必须传 asc** 的——默认 desc + 水位前进会让窗口内超过 limit 的那段**永久丢失**（实测 r/sideproject 12h 覆盖率 39%）；清理腿与 C2 写入过滤共用 retention_window_days 单一真源
-product_match.py[DA8L]: F:产品侧匹配打分（1228 行）：词表 × sub 清单 锚点化后在候选池里打分入池 | R:code:vibedollar_v2/pipeline/post_store.py,code:vibedollar_v2/pipeline/sub_rules.py | A:- | S:匹配靠锚点（词表与 sub 清单）而非全库扫退；命中率受词表质量直接影响，调词表就是调它
+post_store.py[PD9L]: F:post_store 仓库层（2516 行）：帖与评论的入库、水位推进、取舍与清理，热度榜与线索候选查询 | R:code:vibedollar_v2/pipeline/db.py,code:vibedollar_v2/pipeline/providers/arctic_shift_provider.py | A:pull_sub / pull_comments_sub / upsert_posts / upsert_comments / heat_candidates / heat_candidates_aging / top_posts | S:upsert_posts 用 INSERT OR IGNORE → **score 是首次入库快照，全仓无 UPDATE**；pull_sub 的 `order` **必须传 asc**（默认 desc + 水位前进会让超 limit 那段永久丢失，实测 r/sideproject 12h 覆盖 39%）；**heat_candidates_aging 是全库 48-72h、不看 score 的队列，用 heat_refresh_n<2 兜底 —— 档案里查不到的帖 heat_ok_at 永为 0，不兜底会被无限重选**
+product_match.py[DA8L]: F:产品侧匹配打分（1228 行）：词表 × sub 清单 锚点化后在候选池里打分入池 | R:code:vibedollar_v2/pipeline/post_store.py,code:vibedollar_v2/pipeline/sub_rules.py | A:- | S:匹配靠锚点（词表与 sub 清单）而非全库扫退；命中率受词表质量直接影响，调词表就是调它；**2026-10-19 养号下线：不再有 is_warmup_sub_id 分流（warmup_sub/warmup_match 模块已删），养号订阅已全 cancelled 由上面的 status 判断直接跳过**
 reply_pool.py[DB7S]: F:交付帖评论补采/复采（参考池的数据腿） | R:code:vibedollar_v2/pipeline/post_store.py | A:- | S:2026-09-23 owner 定的三件事之二三；scripts/backfill_delivered_comments.py 只是它的 CLI 薄封装，改行为改这里
 run_log.py[DO7S]: F:运行日志体系 v2：各腿埋点、事件查询与保留期清理 | R:code:vibedollar_v2/v3_scheduler.py | A:log / latest / cleanup | S:粒度要细且全面覆盖优化闭环（用户定稿）；cleanup 会删旧行——排查历史问题时先看保留期
 score_batch.py[DB7S]: F:批量打分提交的处理（vibe_submit_score 的批量化） | R:code:vibedollar_v2/mcp_server.py | A:- | S:批量化不是“新加了批量能力”而是把已有单条接口改成成批（看模块头部的诚实背景）——改口径要同时看 mcp_server 里的工具层
@@ -118,9 +117,6 @@ sub_rules_lock.py[DW8M]: F:rules 补齐阶段与所有手工入口之间的互�
 sub_rules_map.py[DB7L]: F:sub 规则到可用动作的映射（哪些 sub 能发帖/能私信/有何限制） | R:code:vibedollar_v2/pipeline/sub_rules.py,code:vibedollar_v2/pipeline/sub_safety.py | A:- | S:映射纪律写死在实现里（见模块头部）——改判定会直接影响外联可达性
 sub_safety.py[DS9L]: F:外联安全护栏（1204 行）：频率、内容与渠道限制的可执行闸门 | R:code:vibedollar_v2/pipeline/sub_rules_map.py,code:vibedollar_v2/pipeline/outreach_monitor.py | A:- | S:安全闸门不得在单腿里绕过；设计文档 docs/outreach-assistant-project-20260913.md
 sub_system.py[DW7M]: F:sub 体系（M5）：sub 的登记、状态与分类 | R:code:vibedollar_v2/pipeline/sub_pull.py | A:- | S:sub 名大小写漂移会静默漏匹配（有专门的 check_sub_key_case 守卫）——写入时统一小写归一
-warmup.py[DW8L]: F:养号社区清单（karma warm-up）——**独立于需求线索池** | R:code:vibedollar_v2/pipeline/warmup_sub.py,code:vibedollar_v2/pipeline/warmup_match.py | A:- | S:养号社区**不在任何订阅里**，所以常规取货（tick/P2）拉不到它们的评论，要靠 backfill_warmup_comments 补；养号的帖不得进需求线索池
-warmup_match.py[DW6S]: F:养号帖匹配（归一化深度 2） | R:code:vibedollar_v2/pipeline/warmup.py | A:- | S:匹配结果只用于养号，不得写进需求线索池
-warmup_sub.py[DW7M]: F:**养号 = 一条订阅**（2026-09-24 owner 定调）：把养号与订阅功能归一化 | R:code:vibedollar_v2/pipeline/warmup.py | A:- | S:归一化后不要再为养号另开一套取货逻辑——它就走订阅那条路
 word_initializer.py[DW6S]: F:专属词表批量初始化（用户定稿 A 方案） | R:code:vibedollar_v2/pipeline/word_pool.py | A:- | S:批量初始化是一次性入口，建完后的调整走 optimizer
 word_optimizer.py[DA8L]: F:专属词表 LLM 优化闭环（M3.5）：基于命中反馈调整词表 | R:code:vibedollar_v2/pipeline/feedback.py,code:vibedollar_v2/pipeline/word_pool.py | A:- | S:它是词表自动调整的唯一入口（与 optimizer 的分工要看清）；每次优化都会产生 kw_change_log 可追溯记录
 word_pool.py[DW7M]: F:词体系（M3）：词表、关键词与其状态的统一入口 | R:code:vibedollar_v2/pipeline/word_optimizer.py | A:- | S:2026-09-12 起 vibe_keywords 三个工具内部自动落 kw_change_log —— 手工改词不留日志会破坏可追溯性
@@ -128,7 +124,7 @@ word_pool.py[DW7M]: F:词体系（M3）：词表、关键词与其状态的统�
 ===E:/vibedollar/vibedollar_v2/pipeline/providers/===
 __init__.py[IN7M]: F:多渠道采集架构的 Provider 抽象层（v2.9）：统一接口与注册 | R:code:vibedollar_v2/pipeline/providers/arctic_shift_provider.py,code:vibedollar_v2/pipeline/providers/anysearch_provider.py | A:- | S:新增数据源要实现这里的接口，不要在业务层写分支判断通道
 anysearch_provider.py[IN7T]: F:AnySearch 采集通道（全局关键词搜索主通道，有限流） | R:code:vibedollar_v2/pipeline/providers/__init__.py | A:- | S:有关日调用额度限制 —— 知识库优先就是为了省它的额度，能走本地知识库时不要打它
-arctic_shift_provider.py[IN9L]: F:Arctic Shift 采集通道（705 行，免费、无需认证）：帖/评论的单页与滚动拉取、按 id 回洒、子版/作者/搜索 | R:code:vibedollar_v2/pipeline/post_store.py | A:fetch_subreddit_posts / fetch_subreddit_posts_roll / fetch_subreddit_comments / fetch_posts_by_ids | S:单次上限 100 条；`sort` 只接受 asc|desc（**不支持按分数排序**，sort_type 只接受 default|created_utc）；`_roll` 逐页往回翻（每页 before=本页最老-1）天然不漏，而单页接口默认 desc 取窗口内**最新** N 条——增量水位必须传 asc，否则超 limit 那段永久丢失；422 是瞬时限流，靠指数退避重试
+arctic_shift_provider.py[IN9L]: F:Arctic Shift 采集通道（705 行，免费、无需认证）：帖/评论的单页与滚动拉取、按 id 回洒、子版/作者/搜索 | R:code:vibedollar_v2/pipeline/post_store.py | A:fetch_subreddit_posts / fetch_subreddit_posts_roll / fetch_subreddit_comments / fetch_posts_by_ids | S:单次上限 100 条；`sort` 只接受 asc|desc（**不支持按分数排序**）；`_roll` 逐页往回翻天然不漏，单页接口默认 desc 取窗口内最新 N 条 → 增量水位必须传 asc；422 是瞬时限流靠退避重试；**fetch_posts_by_ids 默认 chunk=300：350 个 id 单请求 2.08s 全返，chunk 50 要 7 连发 14.66s、且 422 按请求频率算所以更容易撞**
 kevsosmooth_provider.py[IN6S]: F:Kevsosmooth arctic-shift-mcp 采集通道（v2 新增，备用源） | R:code:vibedollar_v2/pipeline/providers/__init__.py | A:- | S:备用通道，主路不通时才用它
 prowlo_provider.py[IN6S]: F:Prowlo 搜索源（v3.4，用户新增） | R:code:vibedollar_v2/pipeline/providers/__init__.py | A:- | S:搜索型数据源，与按 sub 拉取的通道语义不同——不要把它的结果当“该 sub 的全量”用
 

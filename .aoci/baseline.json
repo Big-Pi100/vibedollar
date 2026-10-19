@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-10-19T05:43:07Z",
-  "updated_at": "2026-10-19T06:59:52Z",
+  "updated_at": "2026-10-19T12:22:08Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -59,9 +59,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "6f9c6879100755b378131fce5b03b2b4e248fdeebc57bcf70b11f6345e3a6d75",
-      "size": 35570,
-      "normalized_sha256": "6f9c6879100755b378131fce5b03b2b4e248fdeebc57bcf70b11f6345e3a6d75"
+      "sha256": "b633c8fb7850858dd38aff8c60f227d0bb62d34c2eb383655131fc670df705d8",
+      "size": 35302,
+      "normalized_sha256": "b633c8fb7850858dd38aff8c60f227d0bb62d34c2eb383655131fc670df705d8"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -161,9 +161,9 @@
     },
     "scripts/asset-versions.json": {
       "role": "index",
-      "sha256": "68c254a4fcf2f3f7d60679750e9daecec700ecdc4abaf6028e8997136a0bf268",
+      "sha256": "e0db93015465fc22dbbb1e6c744ecf55845cd83adb6629aa0094fa87ca4f453b",
       "size": 3304,
-      "normalized_sha256": "f647884b9c219899daa4a8a38069261b44002b70d17571800bbe5aa12c034ccb"
+      "normalized_sha256": "4e3e1f97c59f05c6f0515089cc9254fc6ea070b2fba24e100382a737a942a11c"
     },
     "scripts/backfill_account_kind.py": {
       "role": "index",
@@ -425,9 +425,9 @@
     },
     "scripts/deploy_python.py": {
       "role": "index",
-      "sha256": "006a1fe4e5b9033699706a339259fea4c27ca95e6e890d723a0cf1e439053843",
-      "size": 33629,
-      "normalized_sha256": "006a1fe4e5b9033699706a339259fea4c27ca95e6e890d723a0cf1e439053843"
+      "sha256": "5970e135d8d34af1eaad041122389b7dd60a2f62c32635f749ccd5ab3a13cfbb",
+      "size": 36318,
+      "normalized_sha256": "5970e135d8d34af1eaad041122389b7dd60a2f62c32635f749ccd5ab3a13cfbb"
     },
     "scripts/deploy_site.sh": {
       "role": "observe",
@@ -941,9 +941,9 @@
     },
     "scripts/ops/ops_check.py": {
       "role": "observe",
-      "sha256": "ed9c240370136639e2c050b511a169c4b4f7fdfa73acf50651e12fbde9c4c4bd",
-      "size": 178069,
-      "normalized_sha256": "c9e43998a211e2e63bbe4ff2f05d20e18b0bdd4c53af8a92035a94a2c30ffda0"
+      "sha256": "1c4b59c19a1e3501a75570a8a7fe360acf1ae5bdd679a6ecb84cf04e763315e8",
+      "size": 178107,
+      "normalized_sha256": "bc3984f481c61d66c5c99aab6000411abe8696a96dbbe5c6523b2c230714961f"
     },
     "scripts/ops/rotate.sh": {
       "role": "observe",
@@ -13371,9 +13371,9 @@
     },
     "scripts/systemd-scripts.json": {
       "role": "observe",
-      "sha256": "d9a25b0b6ca87f05b81efd0c7349d5ad3afe11bf3b46a50c55a52241d8bee342",
-      "size": 26768,
-      "normalized_sha256": "d9a25b0b6ca87f05b81efd0c7349d5ad3afe11bf3b46a50c55a52241d8bee342"
+      "sha256": "467b05692c990b6779b6f69292e86c56a42328d99d7235975735fc01b674ae67",
+      "size": 26599,
+      "normalized_sha256": "467b05692c990b6779b6f69292e86c56a42328d99d7235975735fc01b674ae67"
     },
     "scripts/test_account_flow.js": {
       "role": "observe",
@@ -13490,9 +13490,9 @@
     },
     "vibedollar_v2/mcp_server.py": {
       "role": "index",
-      "sha256": "1f89b2dca5b6f8ea10aaae8d89d63c31d0ffe63034303d18cb0f7d560fa3e395",
-      "size": 506029,
-      "normalized_sha256": "4fb77206b3940d3274ed9ba4b9bf59ab4b4004b99306259024fb81aac62c157a"
+      "sha256": "e96e0229de3e1c5815404272a89d1fd603fe2ee9ef13e99dbc85da65a36dee24",
+      "size": 473880,
+      "normalized_sha256": "e96e0229de3e1c5815404272a89d1fd603fe2ee9ef13e99dbc85da65a36dee24"
     },
     "vibedollar_v2/pipeline/__init__.py": {
       "role": "index",
@@ -13556,9 +13556,9 @@
     },
     "vibedollar_v2/pipeline/heat_refresh.py": {
       "role": "index",
-      "sha256": "193958232e12ef548311ef6f04fa0eb63dbb405143eedef7de04457acc2314ec",
-      "size": 6722,
-      "normalized_sha256": "193958232e12ef548311ef6f04fa0eb63dbb405143eedef7de04457acc2314ec"
+      "sha256": "96873e4523649e969f61a867fbcb505db78300bee5c3436728719bb8053db509",
+      "size": 7905,
+      "normalized_sha256": "96873e4523649e969f61a867fbcb505db78300bee5c3436728719bb8053db509"
     },
     "vibedollar_v2/pipeline/karma_obs.py": {
       "role": "index",
@@ -13574,9 +13574,9 @@
     },
     "vibedollar_v2/pipeline/lead_order.py": {
       "role": "index",
-      "sha256": "4400a2c4802dec0195991f009b73d4b17d930502def42243938aef03ae5b6ecc",
-      "size": 13551,
-      "normalized_sha256": "4400a2c4802dec0195991f009b73d4b17d930502def42243938aef03ae5b6ecc"
+      "sha256": "a7b2d6252a37f641a139d1626b839330a2fbb2b4299c7bdc4bd779551c56dcd8",
+      "size": 14238,
+      "normalized_sha256": "a7b2d6252a37f641a139d1626b839330a2fbb2b4299c7bdc4bd779551c56dcd8"
     },
     "vibedollar_v2/pipeline/lead_release.py": {
       "role": "index",
@@ -13604,9 +13604,9 @@
     },
     "vibedollar_v2/pipeline/outreach_advice.py": {
       "role": "index",
-      "sha256": "2e30053cda44a233bf99c23de4981171f4667380cc611724b447ce2aad0a5a6d",
-      "size": 182052,
-      "normalized_sha256": "ae4c2fb5e88f7c3a6a0647450be60ed544eae364c5beb3a79c0ff8199a424ed3"
+      "sha256": "d64ddba95a543747b19807198fe825c88f22c27af3d96a28604e8e9fdcc6ed08",
+      "size": 181988,
+      "normalized_sha256": "7d2585f8bbf7304358734edb50b299555db609f1e2e0374cb57571e039bfcbd2"
     },
     "vibedollar_v2/pipeline/outreach_monitor.py": {
       "role": "index",
@@ -13622,15 +13622,15 @@
     },
     "vibedollar_v2/pipeline/post_store.py": {
       "role": "index",
-      "sha256": "99233f7bae09c2c4dc8a622e6ab2a03287925a612845ca2d6df47a6fc9f4434d",
-      "size": 136407,
-      "normalized_sha256": "99233f7bae09c2c4dc8a622e6ab2a03287925a612845ca2d6df47a6fc9f4434d"
+      "sha256": "7d67e08fa0967545e0c866329d1b84326ea38110a044089a22df6659cc55b542",
+      "size": 138818,
+      "normalized_sha256": "7d67e08fa0967545e0c866329d1b84326ea38110a044089a22df6659cc55b542"
     },
     "vibedollar_v2/pipeline/product_match.py": {
       "role": "index",
-      "sha256": "f92a86d0fc79097a01291795f8d29db553c12c0f0857b83919c23068e4346a45",
-      "size": 69600,
-      "normalized_sha256": "580b321aa0200547ebb3a57ce7223d615148744446d46c02d6a01268283aa458"
+      "sha256": "4f8c1d798ec0e5d2d39dab902c4a2a5eb317edf5891e62b647cffb353e29a4fc",
+      "size": 69198,
+      "normalized_sha256": "082498a5c263fcf68407efe87ef9d4eaabde51fa9183a0616004485cfd4b0273"
     },
     "vibedollar_v2/pipeline/providers/__init__.py": {
       "role": "index",
@@ -13646,9 +13646,9 @@
     },
     "vibedollar_v2/pipeline/providers/arctic_shift_provider.py": {
       "role": "index",
-      "sha256": "b20b5d507ae24b657bebf208e194aa507311d6ca79dc28b9c72548a810452ace",
-      "size": 37097,
-      "normalized_sha256": "b20b5d507ae24b657bebf208e194aa507311d6ca79dc28b9c72548a810452ace"
+      "sha256": "15d5e65dad39501b4585d5522e4a6f8891831de206269f1e323e580e0fa1e8de",
+      "size": 37576,
+      "normalized_sha256": "15d5e65dad39501b4585d5522e4a6f8891831de206269f1e323e580e0fa1e8de"
     },
     "vibedollar_v2/pipeline/providers/kevsosmooth_provider.py": {
       "role": "index",
@@ -13778,9 +13778,9 @@
     },
     "vibedollar_v2/v3_scheduler.py": {
       "role": "index",
-      "sha256": "b48af58b8f4b0acb340381cda6a521de757db5464de35660f45fe857278eb78a",
-      "size": 81729,
-      "normalized_sha256": "b48af58b8f4b0acb340381cda6a521de757db5464de35660f45fe857278eb78a"
+      "sha256": "e03952dcea31d42adaa54bf4c99390fd60bbed69c03e741c0350f763baea8b5d",
+      "size": 81037,
+      "normalized_sha256": "e03952dcea31d42adaa54bf4c99390fd60bbed69c03e741c0350f763baea8b5d"
     }
   },
   "managed_scope": {

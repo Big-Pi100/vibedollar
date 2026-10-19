@@ -12,7 +12,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/mcp_server.py",
    "repo": "vibedollar_v2/mcp_server.py",
-   "md5": "f91375f1f021ddca705bcc58423506f2",
+   "md5": "177f6cdce7f3f04fe8970d19727c1e69",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -20,7 +20,7 @@
   {
    "live": "/opt/vibedollar/vibedollar_v2/v3_scheduler.py",
    "repo": "vibedollar_v2/v3_scheduler.py",
-   "md5": "01fcf02d5bdf4fd97902d2a5263c8318",
+   "md5": "76844339b759734b7ae5ab43f958f8e4",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -642,7 +642,6 @@
    "scripts/backfill_sub_catalog.py",
    "scripts/backfill_sub_domain.py",
    "scripts/backfill_sub_list.py",
-   "scripts/backfill_warmup_comments.py",
    "scripts/backtest_intent_moves.py",
    "scripts/batch_unsub_invalid.py",
    "scripts/blind_audit.py",
@@ -867,9 +866,6 @@
    "vibedollar_v2/pipeline/sub_rules_map.py",
    "vibedollar_v2/pipeline/sub_safety.py",
    "vibedollar_v2/pipeline/sub_system.py",
-   "vibedollar_v2/pipeline/warmup.py",
-   "vibedollar_v2/pipeline/warmup_match.py",
-   "vibedollar_v2/pipeline/warmup_sub.py",
    "vibedollar_v2/pipeline/word_initializer.py",
    "vibedollar_v2/pipeline/word_optimizer.py",
    "vibedollar_v2/pipeline/word_pool.py",
