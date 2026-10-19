@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (56 个 — 按职责分组，2026-10-19 精简中):
+工具面 (57 个 — 按职责分组，2026-10-19 精简中):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -24,8 +24,7 @@
                   ~~vibe_search_probe~~ **2026-09-11 下线** (见下方 RETIRED 说明:
                   统一拉取面 + PG 内部搜索, 不再保留同步拉取入口)
   sub 清单 2:   vibe_sub_list_update (维护订阅 sub 清单 — v2.2 sub 锚点 2026-09-09) /
-                  vibe_sub_catalog (候选 sub 查询: A 有货面 + B/C 词法候选 + stock)
-  目录面 1:     vibe_sub_search (全量目录按名称/简介检索 + 分页 — 体量以回执 total 为准; 2026-09-11 C1)
+                  vibe_catalog (候选/目录二合一: sort 空=推荐 A有货面+B/C 词法候选; sort 非空=全量目录检索+分页 — 体量以回执 total 为准) [旧名 vibe_sub_catalog / vibe_sub_search 已合并，调用返回迁移提示]
   账户设置 2:   vibe_set_lang (默认语言 — 防语言漂移) /
                 vibe_set_currency (结算币种 usd|cny — 决定超量从哪个钱包扣)
   社区画像 4:   **vibe_commenter_profile** (某人在哪些社区活跃: 我们库 + 档案两面 + 常驻/路过判定) /
@@ -7074,6 +7073,41 @@ def vibe_sub_catalog(
     limit: int = 25,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    """【已合并 2026-10-19】改用 vibe_catalog(query=...)。
+
+    sort 留空（默认）= 原 catalog 的推荐模式（A 面已验证 + B/C 词法候选，服务端排好序）。
+    """
+    return _moved("vibe_sub_catalog", "vibe_catalog",
+                  {"query": query, "limit": limit},
+                  "sort 留空即推荐模式")
+
+
+@mcp.tool()
+def vibe_sub_search(
+    query: str = "",
+    offset: int = 0,
+    limit: int = 25,
+    sort: str = "subscribers",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_catalog(sort="subscribers")。
+
+    sort **非空** = 原 search 的完整目录检索模式（带 total/offset 分页）；
+    默认 "subscribers" 按订阅数倒序。
+    """
+    return _moved("vibe_sub_search", "vibe_catalog",
+                  {"query": query, "offset": offset, "limit": limit, "sort": sort},
+                  "sort 非空即检索模式")
+
+
+@mcp.tool()
+def vibe_catalog(
+    query: str = "",
+    offset: int = 0,
+    limit: int = 25,
+    sort: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """候选 sub 查询 (v2.2 sub 锚点 — 2026-09-09, agent 决策面, 纯读)。
 
     agent 选 sub 前先看候选 (冷启动基础存量 §3.1.3):
@@ -7091,6 +7125,15 @@ def vibe_sub_catalog(
       name_hits: query token 命中 sub 名数 (排序优先 — 体量噪声已压制)
       subs/num_posts: 体量 (catalog)
     """
+
+    # 2026-10-19: 目录检索（原 vibe_sub_search）并入本工具。
+    #   sort 非空 = 检索模式（按 subscribers/name… 排序，带 total/offset 分页）；
+    #   sort 为空（默认）= 推荐模式（A 面已验证 + B/C 词法候选，服务端已排好序）。
+    #   两者返回结构不同，各自带上 `mode` 字段（recommend / search），调用方据此判断。
+    if (sort or "").strip():
+        return _sub_search_impl(query, offset=offset, limit=limit, sort=sort,
+                                headers=headers)
+
     key = _require_auth_read(headers)  # noqa: F841 — 鉴权
     conn = _init_db()
     from vibedollar_v2.pipeline import post_store
@@ -7198,7 +7241,7 @@ def vibe_sub_catalog(
         except Exception:  # noqa: BLE001 — 挂规则失败不影响候选列表
             pass
         out = out[:limit]
-        return {"ok": True, "query": query, "count": len(out),
+        return {"ok": True, "mode": "recommend", "query": query, "count": len(out),
                 "data": out,
                 "note": "stock=in_pool 加入清单即库内可搜 (帖+评论); "
                         "needs_pull 加入清单后服务器批量取货; "
@@ -7403,8 +7446,7 @@ def vibe_sub_corpus(
         conn.close()
 
 
-@mcp.tool()
-def vibe_sub_search(
+def _sub_search_impl(
     query: str = "",
     offset: int = 0,
     limit: int = 25,
@@ -7551,7 +7593,7 @@ def vibe_sub_search(
                 "rules_hits": sum(1 for _t, vs in _tv
                                    if any(v in str(r[6] or "").lower() for v in vs)),
             })
-        return {"ok": True, "query": query, "sort": _sort, "offset": off,
+        return {"ok": True, "mode": "search", "query": query, "sort": _sort, "offset": off,
                 "sort_note": (_sort_note or None),
                 "query_terms": terms,
                 "rank_note": ("有 query 时**相关度优先**: 先按 sub 名命中数, 再按简介命中数,"
