@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (58 个 — 按职责分组，2026-10-19 精简中):
+工具面 (59 个 — 按职责分组，2026-10-19 精简中):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / (cancel 走支付平台) [vibe_mark_leads 已并入 vibe_leads(mark=)]
   订阅-线索:    vibe_subscribe / vibe_unsubscribe [旧名，已并入 subscribe(action=cancel)] / vibe_leads(领取+回收+导出+标记 四合一) /
@@ -10,15 +10,13 @@
   误杀回收:     vibe_rejected / vibe_rejected_body [旧名，均已并入 vibe_leads(status="rejected")] /
                   vibe_recover_lead        (2026-09-05 回收闭环; 09-06 A 首拉提速)
   数据导出:     vibe_export_leads [旧名，已并入 vibe_leads(format="export")]
-  词表管理 4:   vibe_keywords / vibe_keyword_add(source manual|auto, +note) /
-                  vibe_keyword_add_batch (批量 — 编排器/营销逐条→1 次, 限流窗友好, +note) /
-                  vibe_keyword_remove(force 编排器停 auto, +note)   (2026-09-05 编排器)
+  词表管理:     vibe_keywords (读: 词表 + history=True 看变更史) / vibe_keyword_edit (写: add/remove/exclude_pair/log_opt) [旧名 vibe_keyword_add / vibe_keyword_add_batch / vibe_keyword_remove / vibe_kw_history / vibe_opt_log 已合并]
                   ↑ 2026-09-12 (owner 定调): 三个工具内部**自动**落 kw_change_log
                     (按词变更流水: 谁/何时/哪个词/做了什么/哪一批) — 不再依赖
                     调用方自觉调 vibe_opt_log (此前 app UI 与营销 cron 完全无记录)。
   供需口径 1:   vibe_sd_update (四段判定 — 注入评分引擎)
-  健康/优化 3:  vibe_sub_health (承诺缺口纯查询) / vibe_opt_log (按次决策台账) /
-                  vibe_kw_history (按词+按次变更历史 — app/agent/营销共用读面, 2026-09-12)
+  健康/优化 3:  vibe_sub_health (承诺缺口纯查询) / vibe_opt_log [旧名，已并入 vibe_keyword_edit(action=log_opt)] /
+                  vibe_kw_history [旧名，已并入 vibe_keywords(history=True)]
   来源统计 1:   vibe_subs (subreddit 命中 — 与 vibe_list_subs 区分)
   供给接口 2:   vibe_supply_status (语料供给状态快照 — agent 判据③输入)
                   ~~vibe_search_probe~~ **2026-09-11 下线** (见下方 RETIRED 说明:
@@ -4977,8 +4975,10 @@ def vibe_recover_lead(
 # ── 词表管理 (2026-09-06 用户: 词表可管理 + 命中统计 + 手动词受保护) ──
 @mcp.tool()
 def vibe_keywords(
-    subscription_id: int,
+    subscription_id: int = 0,
     status: str = "all",
+    history: bool = False,
+    limit: int = 30,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """订阅词表 (product_keywords): 当前用词 + 命中统计 + 来源标记。
@@ -4991,6 +4991,11 @@ def vibe_keywords(
     n_contacted/n_rejected + invalid_sample(最近一条典型无效评语) — 溯源
     delivered_log↔lead_pool (kw) — 扩词上下文可学习坏词形状。
     """
+
+    # 2026-10-19: 变更历史（原 vibe_kw_history）并入 —— history=True 才查，不传是纯词表读取。
+    if history:
+        return _kw_history_impl(subscription_id, limit=limit, headers=headers)
+
     key = _require_auth_read(headers)
     conn = _init_db()
     try:
@@ -5149,7 +5154,90 @@ def _log_kw_change(conn, *, kw: str, action: str, via: str, source: str = "",
 
 
 @mcp.tool()
+def vibe_keyword_edit(
+    subscription_id: int,
+    action: str,
+    items: "list[dict] | None" = None,
+    source: str = "manual",
+    note: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """词表**写**操作的唯一入口（2026-10-19 合并 5 个工具）。
+
+    action="add"          items=[{"kw": "词", "kw_type": "tail"}]
+                          （items 长度 1 走单条，>1 走批量 —— 批量天然支持单条，只是保留原路径）
+    action="remove"       items=[{"kw": "词", "force": false, "purge_pool": true}]
+    action="exclude_pair" items=[{"kw": "词", "sub": "社区", "mode": "add"|"remove"|"list"}]
+    action="log_opt"      items=[{"outcome": "optimized", "reason": "", "n_new_kw": 0, "n_replaced": 0}]
+
+    source: "manual"（默认，用户/agent 手动 —— 受保护，自动优化永不覆盖）| "auto"（编排器生成）。
+      ⚠️ **溯源字段，不能丢**：落了 kw_change_log 之后，优化器据此判断"这条词要不要动"。
+    """
+    _a = (action or "").strip().lower()
+    _items = list(items or [])
+    if not _a:
+        return _err("action 必填：add / remove / exclude_pair / log_opt",
+                    'pass action="add" with items=[{"kw": "..."}]')
+    if _a == "add":
+        if not _items:
+            return _err("add 需要 items", 'items=[{"kw": "your word", "kw_type": "tail"}]')
+        if len(_items) == 1:
+            _it = _items[0] or {}
+            return _kw_add_impl(subscription_id, _it.get("kw", ""),
+                                kw_type=_it.get("kw_type", "tail"),
+                                source=source, note=note, headers=headers)
+        _kws = [_i.get("kw", "") for _i in _items if (_i or {}).get("kw")]
+        return _kw_add_batch_impl(subscription_id, _kws,
+                                  source=source, note=note, headers=headers)
+    if _a == "remove":
+        if not _items:
+            return _err("remove 需要 items", 'items=[{"kw": "word to remove"}]')
+        _it = _items[0] or {}
+        return _kw_remove_impl(subscription_id, _it.get("kw", ""),
+                               force=bool(_it.get("force")),
+                               note=note,
+                               purge_pool=bool(_it.get("purge_pool", True)),
+                               headers=headers)
+    if _a == "exclude_pair":
+        _it = (_items[0] if _items else {}) or {}
+        return _kw_pair_exclude_impl(subscription_id, kw=_it.get("kw", ""),
+                                     sub=_it.get("sub", ""),
+                                     mode=_it.get("mode", "list"), note=note,
+                                     headers=headers)
+    if _a == "log_opt":
+        _it = (_items[0] if _items else {}) or {}
+        return _kw_opt_log_impl(subscription_id,
+                                outcome=_it.get("outcome", "optimized"),
+                                reason=_it.get("reason", ""),
+                                n_new_kw=int(_it.get("n_new_kw") or 0),
+                                n_replaced=int(_it.get("n_replaced") or 0),
+                                headers=headers)
+    return _err("action 只支持 add / remove / exclude_pair / log_opt，收到 %r" % action,
+                'pass one of: add, remove, exclude_pair, log_opt')
+
+
+
+@mcp.tool()
 def vibe_keyword_add(
+    subscription_id: int,
+    kw: str,
+    kw_type: str = "tail",
+    source: str = "manual",
+    note: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_keyword_edit(action="add", items=[{"kw": ...}])。
+
+    source 仍是 manual/auto（溯源字段，优化器据此判断能不能动这条词）。
+    """
+    return _moved("vibe_keyword_add", "vibe_keyword_edit",
+                  {"subscription_id": subscription_id, "action": "add",
+                   "items": [{"kw": kw, "kw_type": kw_type}],
+                   "source": source, "note": note})
+
+
+
+def _kw_add_impl(
     subscription_id: int,
     kw: str,
     kw_type: str = "tail",
@@ -5238,6 +5326,24 @@ def vibe_keyword_add(
 
 @mcp.tool()
 def vibe_keyword_add_batch(
+    subscription_id: int,
+    keywords: list,
+    source: str = "auto",
+    note: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_keyword_edit(action="add", items=[...])。
+
+    items 直接给多条即可（单条就是长度为 1 的数组）。
+    """
+    return _moved("vibe_keyword_add_batch", "vibe_keyword_edit",
+                  {"subscription_id": subscription_id, "action": "add",
+                   "items": [{"kw": k} for k in (keywords or [])],
+                   "source": source, "note": note})
+
+
+
+def _kw_add_batch_impl(
     subscription_id: int,
     keywords: list,
     source: str = "auto",
@@ -5374,6 +5480,25 @@ def vibe_keyword_add_batch(
 
 @mcp.tool()
 def vibe_keyword_remove(
+    subscription_id: int,
+    kw: str,
+    force: bool = False,
+    note: str = "",
+    purge_pool: bool = True,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_keyword_edit(action="remove", items=[{"kw": ...}])。
+
+    force / purge_pool 原样保留在 items 里（force 可删受保护的 manual 词）。
+    """
+    return _moved("vibe_keyword_remove", "vibe_keyword_edit",
+                  {"subscription_id": subscription_id, "action": "remove",
+                   "items": [{"kw": kw, "force": force, "purge_pool": purge_pool}],
+                   "note": note})
+
+
+
+def _kw_remove_impl(
     subscription_id: int,
     kw: str,
     force: bool = False,
@@ -5704,6 +5829,20 @@ def vibe_kw_history(
     limit: int = 30,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    """【已合并 2026-10-19】改用 vibe_keywords(history=True, limit=...)。
+
+    词的变更史（谁改的、改前改后、来源 manual/auto）。
+    """
+    return _moved("vibe_kw_history", "vibe_keywords",
+                  {"subscription_id": subscription_id, "history": True, "limit": limit})
+
+
+
+def _kw_history_impl(
+    subscription_id: int,
+    limit: int = 30,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """词与优化的变更历史（2026-09-12 — 客户端 app / skill agent / 营销自建 agent **共用读面**）。
 
     owner 定调「营销端要与客户端对齐，营销端相当于自建 agent」→ 可见性也必须同源。
@@ -5772,6 +5911,25 @@ def vibe_kw_history(
 
 @mcp.tool()
 def vibe_opt_log(
+    subscription_id: int,
+    outcome: str = "optimized",
+    reason: str = "",
+    n_new_kw: int = 0,
+    n_replaced: int = 0,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_keyword_edit(action="log_opt", items=[{...}])。
+
+    ⚠️ 能力保留：skill 包的 kw_mine / kw_opt 工作流靠它记优化事件，不能只报弃用不给替代。
+    """
+    return _moved("vibe_opt_log", "vibe_keyword_edit",
+                  {"subscription_id": subscription_id, "action": "log_opt",
+                   "items": [{"outcome": outcome, "reason": reason,
+                              "n_new_kw": n_new_kw, "n_replaced": n_replaced}]})
+
+
+
+def _kw_opt_log_impl(
     subscription_id: int,
     outcome: str = "optimized",
     reason: str = "",
@@ -7413,6 +7571,24 @@ def vibe_catalog(
 
 @mcp.tool()
 def vibe_pair_exclude(
+    subscription_id: int,
+    kw: str = "",
+    sub: str = "",
+    mode: str = "list",
+    note: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_keyword_edit(action="exclude_pair", items=[{...}])。
+
+    (词 × sub) 排除格：mode = add / remove / list。
+    """
+    return _moved("vibe_pair_exclude", "vibe_keyword_edit",
+                  {"subscription_id": subscription_id, "action": "exclude_pair",
+                   "items": [{"kw": kw, "sub": sub, "mode": mode}], "note": note})
+
+
+
+def _kw_pair_exclude_impl(
     subscription_id: int,
     kw: str = "",
     sub: str = "",
