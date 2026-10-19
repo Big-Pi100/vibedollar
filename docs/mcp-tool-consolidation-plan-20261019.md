@@ -353,7 +353,7 @@ vibe_keyword_edit(
 
 | 参数 | 原工具 | 作用 | 丢了的后果 |
 |---|---|---|---|
-| **`peek`** | `vibe_leads` | **不计费的只读通道** | 用户无法"先看一眼池子里有什么"而不付费；与"拉取即计费"直接冲突，是最严重的一个 |
+| **`peek`** | `vibe_leads` | **不计费的只读通道**：返回 `status='sent'`（**已领取但未评分**）的清单，含正文 + `claimed_by`（谁领的）+ `yield_health`（产出体检）+ `pool_stats`（库存数字）。解决"换标签/换设备后待评分清单丢失"（agent 领的条目人在 app 里看不到，实测徽标"待评分 1"而列表为空） | **丢掉后：已计费的评分工作会断在半路** —— 换设备就找不到待评条目，agent 领的那批人永远看不到。注意它**不是**"预览未领取的货"（那个能力不存在），而是"找回未完成的评分" |
 | `source` | `vibe_leads` | 线索来源标记（agent / 其他） | 无法区分渠道，统计失真 |
 | `subscription_id` | `vibe_set_lang` | 语言可**按订阅**设 | 只能全局设语言，多订阅用户语言串味 |
 | `sort` | `vibe_sub_search` | 目录排序（默认 `subscribers`） | 目录检索无法按订阅数排 |
@@ -364,6 +364,10 @@ vibe_keyword_edit(
 | `enable_competitor_kw` / `track_type` | `vibe_subscribe` | 订阅行为开关 | 订阅无法配置 |
 | `body_max_chars` / `max_body_chars` / `refresh_max` | top_posts / corpus | 正文截断、按需刷新上限 | 无法控制单条正文长度 |
 | `min_n` / `min_avg` / `include_bots` | `top_commenters` | 评论者筛选阈值 | 头部评论者名单质量失控 |
+
+> **关于 `peek` 的一个常见误解**（2026-10-19 澄清）：它不是"先看一眼会有什么货再决定领不领"。
+> 未领取的帖子**没有免费预览**——`pool_stats.new` 只给个数。`peek` 看的是
+> **已经付过费的** `status='sent'` 条目，所以 `cost_usd: 0.0` 是"不重复收费"，不是"免费看货"。
 
 ### 4.5.2 参数爆炸的合并组（**建议不合**）
 
