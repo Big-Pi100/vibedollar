@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (63 个 — 按职责分组，2026-10-19 精简中):
+工具面 (21 个 — 按职责分组，2026-10-19 精简中):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / (cancel 走支付平台) [vibe_mark_leads 已并入 vibe_leads(mark=)]
   订阅-线索:    vibe_subscribe / vibe_unsubscribe [旧名，已并入 subscribe(action=cancel)] / vibe_leads(领取+回收+导出+标记 四合一) /
@@ -1899,18 +1899,6 @@ def vibe_balance(set_currency: "str | None" = None,
 
 
 @mcp.tool()
-def vibe_set_currency(currency: str,
-                      headers: Mapping[str, str] = CurrentHeaders()) -> dict:
-    """【已合并 2026-10-19】改用 vibe_balance(set_currency=...)。
-
-    结算币种现在是 vibe_balance 的一个可选参数 —— 传它就能改，不传就是纯查余额。
-    两个钱包的余额与超量单价本来就在 balance 的返回里，所以合并后信息没有缺失。
-    """
-    return _moved("vibe_set_currency", "vibe_balance", {"set_currency": currency},
-                  "传 '' 表示恢复自动派发")
-
-
-@mcp.tool()
 def vibe_set_notify(
     enabled: bool,
     headers: Mapping[str, str] = CurrentHeaders(),
@@ -1930,36 +1918,6 @@ def vibe_set_notify(
                 "message": "候选积压邮件提醒已开启" if enabled else "候选积压邮件提醒已关闭"}
     finally:
         conn.close()
-
-
-@mcp.tool()
-def vibe_set_lang(lang: str,
-                  subscription_id: int = 0,
-                  headers: Mapping[str, str] = CurrentHeaders()) -> dict:
-    """【已合并 2026-10-19】改用 vibe_balance(lang=..., subscription_id=...)。
-
-    语言三级回落没变（product_subs.lang → api_keys.lang → 按产品描述自动判），
-    subscription_id>0 只覆盖该订阅，0 是账号默认。
-    """
-    return _moved("vibe_set_lang", "vibe_balance",
-                  {"lang": lang, "subscription_id": subscription_id},
-                  "lang 取 'en' | 'zh' | ''（空=按产品描述自动判）")
-
-
-@mcp.tool()
-def vibe_mark_leads(
-    lead_ids: list[int],
-    outcome: str,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_leads(mark=[...])。
-
-    outcome: valid / invalid / contacted。传 mark=[{"lead_id": 1, "outcome": "valid"}]。
-    回执仍带触达阶段进度（已发/存活/被删/有人回/回复率 + 还剩多少没标）。
-    """
-    return _moved("vibe_mark_leads", "vibe_leads",
-                  {"mark": [{"lead_id": i, "outcome": outcome} for i in (lead_ids or [])]})
-
 
 
 def _mark_leads_impl(
@@ -2014,22 +1972,6 @@ def _mark_leads_impl(
         except Exception:  # noqa: BLE001 — 进度块失败不影响标记本身
             pass
     return res
-
-
-@mcp.tool()
-def vibe_get_delivered(
-    lead_id: int = 0,
-    delivered_id: int = 0,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_delivered(delivered_id=...) 或 vibe_delivered(lead_id=...)。
-
-    传 id 就是单条详情（那两个 id 都认，delivered_id 优先）；不传 id 就是列表。
-    回访率埋点没变：只有详情级调用记回访，翻页不记。
-    """
-    return _moved("vibe_get_delivered", "vibe_delivered",
-                  {"lead_id": lead_id, "delivered_id": delivered_id})
-
 
 
 def _delivered_detail(
@@ -4472,37 +4414,6 @@ def vibe_score(
     return _out
 
 
-@mcp.tool()
-def vibe_submit_score(
-    scores: list[dict],
-    override: bool = False,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_score(scores=[...], override=...)。
-
-    计费口径没变：relevant 才计费进交付；override=True 可覆盖已提交的评分。
-    """
-    return _moved("vibe_submit_score", "vibe_score",
-                  {"scores": scores, "override": override})
-
-
-@mcp.tool()
-def vibe_score_discuss(
-    limit: int = 10,
-    respond_id: int = 0,
-    response: str = "",
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_score(discuss=True) 或 vibe_score(respond_id=...)。
-
-    无 respond_id: 看开放分歧列表；传 respond_id + response: 回应某条分歧。
-    """
-    return _moved("vibe_score_discuss", "vibe_score",
-                  {"discuss": True, "limit": limit,
-                   "respond_id": respond_id, "response": response})
-
-
-
 def _score_discuss_impl(
     limit: int,
     respond_id: int,
@@ -4559,17 +4470,6 @@ def _score_discuss_impl(
 
 
 @mcp.tool()
-def vibe_list_subs(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
-    """【已合并 2026-10-19】改用 vibe_subs()。
-
-    订阅列表、每条订阅的线索统计（new/sent/delivered/rejected）、以及逐 sub 命中统计，
-    现在都在 vibe_subs 的同一个返回里 —— 不需要再单独调一次。
-    """
-    return _moved("vibe_list_subs", "vibe_subs", {},
-                  "列表 + 线索统计 + 逐 sub 命中统计都在同一个返回里")
-
-
-@mcp.tool()
 def vibe_subs(
     subscription_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
@@ -4621,19 +4521,6 @@ def vibe_subs(
         conn.close()
 
 
-@mcp.tool()
-def vibe_unsubscribe(
-    subscription_id: int,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_subscribe(action="cancel", subscription_id=...)。
-
-    取消后已积累的线索保留，系统停止持续跟踪 —— 行为与原来完全一致。
-    """
-    return _moved("vibe_unsubscribe", "vibe_subscribe",
-                  {"action": "cancel", "subscription_id": subscription_id})
-
-
 def _unsubscribe_impl(
     subscription_id: int,
     headers: Mapping[str, str] = CurrentHeaders(),
@@ -4653,25 +4540,6 @@ def _unsubscribe_impl(
         return {"ok": True, "message": f"订阅 {subscription_id} 已取消, 已有线索保留"}
     finally:
         conn.close()
-
-
-@mcp.tool()
-def vibe_rejected(
-    subscription_id: int = 0,
-    limit: int = 100,
-    offset: int = 0,
-    include_body: bool = True,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_leads(status="rejected", ...)。
-
-    回收列表（被引擎判不相关），带引擎评分理由/分数；include_body 控制是否带正文。
-    ⚠️ 返回键名变了：原来是 `data.rejected`，合并后统一在 `items[]` 里（与 vibe_leads 一致）。
-    """
-    return _moved("vibe_rejected", "vibe_leads",
-                  {"status": "rejected", "subscription_id": subscription_id,
-                   "limit": limit, "offset": offset, "include_body": include_body})
-
 
 
 def _rejected_impl(
@@ -4747,21 +4615,6 @@ def _rejected_impl(
         conn.close()
 
 
-@mcp.tool()
-def vibe_rejected_body(
-    lead_id: int,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_leads(status="rejected", include_body=True)。
-
-    回收列表默认就带正文，不需要再按 id 单独取一条。
-    """
-    return _moved("vibe_rejected_body", "vibe_leads",
-                  {"status": "rejected", "include_body": True, "limit": 100},
-                  "需要单条时在返回的 items 里按 id 找")
-
-
-
 def _rejected_body_impl(
     lead_id: int,
     headers: Mapping[str, str] = CurrentHeaders(),
@@ -4785,27 +4638,6 @@ def _rejected_body_impl(
                 "title": row[2] or "", "subreddit": row[3] or ""}
     finally:
         conn.close()
-
-
-@mcp.tool()
-def vibe_export_leads(
-    subscription_id: int = 0,
-    status: str = "delivered",
-    limit: int = 200,
-    offset: int = 0,
-    include_body: bool = False,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_leads(format="export", ...)。
-
-    导出客户数据（纯查询零 LLM，服务端只统计返回）。
-    ⚠️ 返回键名变了：原来是 `data.leads`，合并后统一在 `items[]` 里（与 vibe_leads 一致）。
-    """
-    return _moved("vibe_export_leads", "vibe_leads",
-                  {"format": "export", "subscription_id": subscription_id,
-                   "status": status, "limit": limit, "offset": offset,
-                   "include_body": include_body})
-
 
 
 def _export_leads_impl(
@@ -5233,26 +5065,6 @@ def vibe_keyword_edit(
 
 
 
-@mcp.tool()
-def vibe_keyword_add(
-    subscription_id: int,
-    kw: str,
-    kw_type: str = "tail",
-    source: str = "manual",
-    note: str = "",
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_keyword_edit(action="add", items=[{"kw": ...}])。
-
-    source 仍是 manual/auto（溯源字段，优化器据此判断能不能动这条词）。
-    """
-    return _moved("vibe_keyword_add", "vibe_keyword_edit",
-                  {"subscription_id": subscription_id, "action": "add",
-                   "items": [{"kw": kw, "kw_type": kw_type}],
-                   "source": source, "note": note})
-
-
-
 def _kw_add_impl(
     subscription_id: int,
     kw: str,
@@ -5338,25 +5150,6 @@ def _kw_add_impl(
                 "status": "active", "message": msg}
     finally:
         conn.close()
-
-
-@mcp.tool()
-def vibe_keyword_add_batch(
-    subscription_id: int,
-    keywords: list,
-    source: str = "auto",
-    note: str = "",
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_keyword_edit(action="add", items=[...])。
-
-    items 直接给多条即可（单条就是长度为 1 的数组）。
-    """
-    return _moved("vibe_keyword_add_batch", "vibe_keyword_edit",
-                  {"subscription_id": subscription_id, "action": "add",
-                   "items": [{"kw": k} for k in (keywords or [])],
-                   "source": source, "note": note})
-
 
 
 def _kw_add_batch_impl(
@@ -5492,26 +5285,6 @@ def _kw_add_batch_impl(
                 "playbook": _kw_playbook()}
     finally:
         conn.close()
-
-
-@mcp.tool()
-def vibe_keyword_remove(
-    subscription_id: int,
-    kw: str,
-    force: bool = False,
-    note: str = "",
-    purge_pool: bool = True,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_keyword_edit(action="remove", items=[{"kw": ...}])。
-
-    force / purge_pool 原样保留在 items 里（force 可删受保护的 manual 词）。
-    """
-    return _moved("vibe_keyword_remove", "vibe_keyword_edit",
-                  {"subscription_id": subscription_id, "action": "remove",
-                   "items": [{"kw": kw, "force": force, "purge_pool": purge_pool}],
-                   "note": note})
-
 
 
 def _kw_remove_impl(
@@ -5839,21 +5612,6 @@ def vibe_sub_health(
         conn.close()
 
 
-@mcp.tool()
-def vibe_kw_history(
-    subscription_id: int,
-    limit: int = 30,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_keywords(history=True, limit=...)。
-
-    词的变更史（谁改的、改前改后、来源 manual/auto）。
-    """
-    return _moved("vibe_kw_history", "vibe_keywords",
-                  {"subscription_id": subscription_id, "history": True, "limit": limit})
-
-
-
 def _kw_history_impl(
     subscription_id: int,
     limit: int = 30,
@@ -5925,26 +5683,6 @@ def _kw_history_impl(
         conn.close()
 
 
-@mcp.tool()
-def vibe_opt_log(
-    subscription_id: int,
-    outcome: str = "optimized",
-    reason: str = "",
-    n_new_kw: int = 0,
-    n_replaced: int = 0,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_keyword_edit(action="log_opt", items=[{...}])。
-
-    ⚠️ 能力保留：skill 包的 kw_mine / kw_opt 工作流靠它记优化事件，不能只报弃用不给替代。
-    """
-    return _moved("vibe_opt_log", "vibe_keyword_edit",
-                  {"subscription_id": subscription_id, "action": "log_opt",
-                   "items": [{"outcome": outcome, "reason": reason,
-                              "n_new_kw": n_new_kw, "n_replaced": n_replaced}]})
-
-
-
 def _kw_opt_log_impl(
     subscription_id: int,
     outcome: str = "optimized",
@@ -5982,27 +5720,6 @@ def _kw_opt_log_impl(
         return {"ok": True, "message": "优化事件已记录"}
     finally:
         conn.close()
-
-
-@mcp.tool()
-def vibe_sd_update(
-    subscription_id: int,
-    supply_side: str = "",
-    demand_side: str = "",
-    core_friction: str = "",
-    demand_pain: str = "",
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_subscribe(update_sd={...})。
-
-    供需四段是"用户可编辑的判定口径"，四段一起传：
-      vibe_subscribe(subscription_id=N, update_sd={"supply_side": ..., "demand_side": ...,
-                                                   "core_friction": ..., "demand_pain": ...})
-    """
-    return _moved("vibe_sd_update", "vibe_subscribe",
-                  {"subscription_id": subscription_id,
-                   "update_sd": {"supply_side": supply_side, "demand_side": demand_side,
-                                 "core_friction": core_friction, "demand_pain": demand_pain}})
 
 
 def _sd_update_impl(
@@ -6207,16 +5924,6 @@ def _retired_vibe_search_probe(
                     "check ArcticShift reachability / rate limit")
     finally:
         _PROBE_SEM.release()
-
-
-@mcp.tool()
-def vibe_supply_status(
-    subscription_id: int,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    '''【已合并 2026-10-19】改用 vibe_doctor(...)。语料供给快照。'''
-    return _moved("vibe_supply_status", "vibe_doctor", {"what": "supply", "subscription_id": subscription_id})
-
 
 
 def _doctor_supply_impl(
@@ -6446,17 +6153,6 @@ def vibe_outreach(
 
 
 
-@mcp.tool()
-def vibe_outreach_sent(
-    delivered_id: int = 0,
-    lead_id: int = 0,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    '''【已合并 2026-10-19】改用 vibe_outreach(...)。「我已发送」自我确认。'''
-    return _moved("vibe_outreach_sent", "vibe_outreach", {"what": "log", "action": "sent", "delivered_id": delivered_id, "lead_id": lead_id})
-
-
-
 def _outreach_sent_impl(
     delivered_id: int = 0,
     lead_id: int = 0,
@@ -6501,17 +6197,6 @@ def _outreach_sent_impl(
         return _err(f"登记失败: {type(e).__name__}", "retry later")
 
 
-@mcp.tool()
-def vibe_outreach_declare(
-    delivered_id: int = 0,
-    lead_id: int = 0,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    '''【已合并 2026-10-19】改用 vibe_outreach(...)。声明已发（进待确认，不算已发出）。'''
-    return _moved("vibe_outreach_declare", "vibe_outreach", {"what": "log", "action": "declare", "delivered_id": delivered_id, "lead_id": lead_id})
-
-
-
 def _outreach_declare_impl(
     delivered_id: int = 0,
     lead_id: int = 0,
@@ -6547,17 +6232,6 @@ def _outreach_declare_impl(
         return _err(f"声明登记失败: {type(e).__name__}", "retry later")
 
 
-@mcp.tool()
-def vibe_outreach_confirm_link(
-    delivered_id: int = 0,
-    permalink: str = "",
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    '''【已合并 2026-10-19】改用 vibe_outreach(...)。贴链接，服务端查证后登记为已发出。'''
-    return _moved("vibe_outreach_confirm_link", "vibe_outreach", {"what": "log", "action": "confirm", "delivered_id": delivered_id, "permalink": permalink})
-
-
-
 def _outreach_confirm_impl(
     delivered_id: int = 0,
     permalink: str = "",
@@ -6589,18 +6263,6 @@ def _outreach_confirm_impl(
         return _om.confirm_by_link(key, did, permalink)
     except Exception as e:  # noqa: BLE001
         return _err(f"确认失败: {type(e).__name__}", "retry later")
-
-
-@mcp.tool()
-def vibe_outreach_profile(
-    reddit_username: str = "",
-    reddit_karma: int = -1,
-    reddit_account_age_days: int = -1,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    '''【已合并 2026-10-19】改用 vibe_outreach(...)。你的 Reddit 账号信息。'''
-    return _moved("vibe_outreach_profile", "vibe_outreach", {"what": "profile", "reddit_username": reddit_username, "reddit_karma": reddit_karma, "reddit_account_age_days": reddit_account_age_days})
-
 
 
 def _outreach_profile_impl(
@@ -6696,20 +6358,6 @@ def _outreach_profile_impl(
                         "并在 T+24h/72h/7d 复查存活。"}
     finally:
         conn.close()
-
-
-@mcp.tool()
-def vibe_outreach_advice(
-    delivered_id: int = 0,
-    draft: str = "",
-    include_body: bool = True,
-    include_prompt: bool = True,
-    lead_id: int = 0,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    '''【已合并 2026-10-19】改用 vibe_outreach(...)。能不能回 + 草稿。'''
-    return _moved("vibe_outreach_advice", "vibe_outreach", {"what": "advice", "delivered_id": delivered_id, "draft": draft, "include_body": include_body, "include_prompt": include_prompt, "lead_id": lead_id})
-
 
 
 def _outreach_advice_impl(
@@ -6938,20 +6586,6 @@ def _outreach_advice_impl(
     return out
 
 
-@mcp.tool()
-def vibe_sub_safety(
-    sub: str,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_community(kind="safety", sub=...)。
-
-    社区安全参考数据（触达前看规则边界），参数只有 sub。
-    """
-    return _moved("vibe_sub_safety", "vibe_community",
-                  {"kind": "safety", "sub": sub})
-
-
-
 def _community_safety_impl(
     sub: str,
     headers: Mapping[str, str] = CurrentHeaders(),
@@ -6988,30 +6622,6 @@ def _community_safety_impl(
         return _ss.safety_view(s)
     except Exception as e:  # noqa: BLE001
         return _err(f"查询失败: {type(e).__name__}", "retry later")
-
-
-@mcp.tool()
-def vibe_account_ramp(
-    subscription_id: int = 0,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已下线 2026-10-19】养号体检随养号功能一起下线。判断某社区是否适合你的账号用 vibe_community(kind="safety", sub=)；找候选社区用 vibe_sub_catalog(query=)。"""
-    return _retired("vibe_account_ramp", "养号体检随养号功能一起下线。判断某社区是否适合你的账号用 vibe_community(kind='safety', sub=)；找候选社区用 vibe_sub_catalog(query=)")
-@mcp.tool()
-def vibe_commenter_profile(
-    author: str,
-    focus_sub: str = "",
-    limit: int = 100,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_community(kind="profile", author=...)。
-
-    看某人在哪些社区活跃 + 库内战况；focus_sub 可限定对标社区。
-    """
-    return _moved("vibe_commenter_profile", "vibe_community",
-                  {"kind": "profile", "author": author, "focus_sub": focus_sub,
-                   "limit": limit})
-
 
 
 def _community_profile_impl(
@@ -7075,26 +6685,6 @@ def vibe_community(
         return _community_safety_impl(sub, headers=headers)
     return _err("kind 只支持 commenters / profile / safety，收到 %r" % kind,
                 'pass kind="commenters" (sub), "profile" (author) or "safety" (sub)')
-
-
-
-@mcp.tool()
-def vibe_top_commenters(
-    sub: str,
-    limit: int = 20,
-    min_n: int = 3,
-    sort: str = "total",
-    min_avg: float = 0.0,
-    include_bots: bool = False,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_community(kind="commenters", sub=...)。
-
-    筛选参数（min_n / min_avg / sort / include_bots）原样保留。
-    """
-    return _moved("vibe_top_commenters", "vibe_community",
-                  {"kind": "commenters", "sub": sub, "limit": limit, "min_n": min_n,
-                   "sort": sort, "min_avg": min_avg, "include_bots": include_bots})
 
 
 
@@ -7200,30 +6790,6 @@ def vibe_sub_posts(
 
 
 
-@mcp.tool()
-def vibe_sub_top_posts(
-    sub: str,
-    window_days: int = 90,
-    limit: int = 20,
-    sort: str = "score",
-    offset: int = 0,
-    include_body: bool = False,
-    body_max_chars: int = 4000,
-    refresh: bool = False,
-    refresh_max: int = 50,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_sub_posts(order="score"|"comments")。
-
-    现在默认返回完整帖（含正文），不再需要 include_body；翻页用 offset。
-    """
-    return _moved("vibe_sub_top_posts", "vibe_sub_posts",
-                  {"sub": sub, "order": sort, "window_days": window_days,
-                   "limit": limit, "offset": offset},
-                  "现在默认返回完整帖（含正文）")
-
-
-
 def _posts_ranked_impl(
     sub: str,
     window_days: int = 90,
@@ -7305,118 +6871,6 @@ def _posts_ranked_impl(
     return {"ok": True, "data": d}
 
 
-@mcp.tool()
-def vibe_post_body(
-    post_id: str,
-    sub: str = "",
-    max_chars: int = 8000,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    '''【已移除 2026-10-19】正文不再需要单独取 —— vibe_sub_posts 默认就带正文。
-
-    原来的场景是"拉榜默认不带正文，补读要按 id 直取"。现在拉取时就带全字段，
-    这个补读工具没有场景了：要某条帖的正文，直接在你拉列表的结果里找它。
-    '''
-    return _removed("vibe_post_body",
-                    "vibe_sub_posts 现在默认返回完整帖（含正文），不需要按 id 补读",
-                    "在你的 vibe_sub_posts 结果里按 post_id 找那条")
-    _require_auth_read(headers)
-    _ensure_schema()
-    from vibedollar_v2.pipeline import post_store as _ps
-    pid = str(post_id or "").strip()
-    if pid.startswith("t3_"):
-        pid = pid[3:]
-    if "/comments/" in pid:
-        pid = pid.split("/comments/")[1].split("/")[0]
-    d = _ps.post_body(pid, sub=norm_sub(sub) if sub else "", max_chars=max_chars)
-    if d.get("error"):
-        return _err(d["error"], "pass a reddit post_id (e.g. 1urv4mu), "
-                               "or call vibe_sub_top_posts to get post_id first")
-    return {"ok": True, "data": d}
-
-
-@mcp.tool()
-def vibe_warmup_subs(
-    recheck: bool = False,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已下线 2026-10-19】找适合你的社区用 vibe_sub_catalog(query=) 自己筛；判断安全边界用 vibe_community(kind="safety", sub=)。"""
-    return _retired("vibe_warmup_subs", "找适合你的社区用 vibe_sub_catalog(query=) 自己筛；判断安全边界用 vibe_community(kind='safety', sub=)")
-
-
-@mcp.tool()
-def vibe_warmup_prompt(
-    sub: str,
-    post_id: str = "",
-    title: str = "",
-    body: str = "",
-    draft: str = "",
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已下线 2026-10-19】我们不再替用户生成养号内容。"""
-    return _retired("vibe_warmup_prompt", "我们不再替用户生成养号内容，看社区里什么内容被认可用 vibe_sub_posts(order='score') / vibe_community(kind='commenters')")
-
-
-@mcp.tool()
-def vibe_warmup_log(
-    sub: str,
-    post_id: str = "",
-    draft: str = "",
-    comment_id: str = "",
-    permalink: str = "",
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已下线 2026-10-19】养号台账随养号功能一起下线。"""
-    return _retired("vibe_warmup_log", "养号台账随养号功能一起下线，历史数据保留在库里但不再接受新记录")
-
-
-@mcp.tool()
-def vibe_warmup_status(
-    enabled: bool,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已下线 2026-10-19】养号取货入口已关闭。如需取消该订阅用 vibe_subscribe(action="cancel", subscription_id=)。"""
-    return _retired("vibe_warmup_status", "养号取货入口已关闭。如需取消该订阅用 vibe_subscribe(action='cancel', subscription_id=)")
-
-
-@mcp.tool()
-def vibe_warmup_logged(
-    sub: str = "",
-    days: int = 30,
-    limit: int = 50,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已下线 2026-10-19】养号监控随养号功能一起下线。"""
-    return _retired("vibe_warmup_logged", "养号监控随养号功能一起下线，历史记录保留在库里")
-
-
-@mcp.tool()
-def vibe_warmup_threads(
-    sub: str,
-    limit: int = 20,
-    order: str = "new",
-    refresh: bool = True,
-    force: bool = False,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已下线 2026-10-19】养号帖列表随养号功能一起下线。"""
-    return _retired("vibe_warmup_threads", "养号帖列表随养号功能一起下线，要看某社区的热帖或语料用 vibe_sub_posts(order='score'|'new')")
-
-
-@mcp.tool()
-def vibe_pool_purge(
-    subscription_id: int,
-    kw: str = "",
-    sub: str = "",
-    out_of_scope: bool = False,
-    dry_run: bool = True,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    '''【已合并 2026-10-19】改用 vibe_doctor(...)。清库存（默认 dry_run）。'''
-    return _moved("vibe_pool_purge", "vibe_doctor", {"what": "purge", "subscription_id": subscription_id, "kw": kw, "sub": sub, "out_of_scope": out_of_scope, "dry_run": dry_run})
-
-
-
 def _doctor_purge_impl(
     subscription_id: int,
     kw: str = "",
@@ -7486,23 +6940,6 @@ def _doctor_purge_impl(
                          % n)}
     finally:
         conn.close()
-
-
-@mcp.tool()
-def vibe_sub_list_update(
-    subscription_id: int,
-    subs: list[str] = None,
-    mode: str = "replace",
-    note: str = "",
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_subscribe(update_sublist=[...], sublist_mode=...)。
-
-    mode="replace"（默认）/ "add" / "remove" / "list"（只看拉取状态，不动清单）。
-    """
-    return _moved("vibe_sub_list_update", "vibe_subscribe",
-                  {"subscription_id": subscription_id, "update_sublist": subs or [],
-                   "sublist_mode": mode, "note": note})
 
 
 def _sublist_update_impl(
@@ -7671,39 +7108,6 @@ def _sublist_update_impl(
 
 
 @mcp.tool()
-def vibe_sub_catalog(
-    query: str = "",
-    limit: int = 25,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_catalog(query=...)。
-
-    sort 留空（默认）= 原 catalog 的推荐模式（A 面已验证 + B/C 词法候选，服务端排好序）。
-    """
-    return _moved("vibe_sub_catalog", "vibe_catalog",
-                  {"query": query, "limit": limit},
-                  "sort 留空即推荐模式")
-
-
-@mcp.tool()
-def vibe_sub_search(
-    query: str = "",
-    offset: int = 0,
-    limit: int = 25,
-    sort: str = "subscribers",
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_catalog(sort="subscribers")。
-
-    sort **非空** = 原 search 的完整目录检索模式（带 total/offset 分页）；
-    默认 "subscribers" 按订阅数倒序。
-    """
-    return _moved("vibe_sub_search", "vibe_catalog",
-                  {"query": query, "offset": offset, "limit": limit, "sort": sort},
-                  "sort 非空即检索模式")
-
-
-@mcp.tool()
 def vibe_catalog(
     query: str = "",
     offset: int = 0,
@@ -7854,25 +7258,6 @@ def vibe_catalog(
         conn.close()
 
 
-@mcp.tool()
-def vibe_pair_exclude(
-    subscription_id: int,
-    kw: str = "",
-    sub: str = "",
-    mode: str = "list",
-    note: str = "",
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_keyword_edit(action="exclude_pair", items=[{...}])。
-
-    (词 × sub) 排除格：mode = add / remove / list。
-    """
-    return _moved("vibe_pair_exclude", "vibe_keyword_edit",
-                  {"subscription_id": subscription_id, "action": "exclude_pair",
-                   "items": [{"kw": kw, "sub": sub, "mode": mode}], "note": note})
-
-
-
 def _kw_pair_exclude_impl(
     subscription_id: int,
     kw: str = "",
@@ -7954,27 +7339,6 @@ def _kw_pair_exclude_impl(
                          "人那侧的界面是一个平铺清单, 不是矩阵。")}
     finally:
         conn.close()
-
-
-@mcp.tool()
-def vibe_sub_corpus(
-    sub: str,
-    cursor: str = "",
-    limit: int = 200,
-    include_body: bool = False,
-    order: str = "new",
-    max_body_chars: int = 1200,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """【已合并 2026-10-19】改用 vibe_sub_posts(order="new"|"old", cursor=...)。
-
-    零语义时间翻页没变（排序归 agent），现在默认带正文，cursor 原样传回即可。
-    """
-    return _moved("vibe_sub_corpus", "vibe_sub_posts",
-                  {"sub": sub, "order": order, "cursor": cursor,
-                   "limit": limit, "body_max_chars": max_body_chars},
-                  "现在默认返回完整帖（含正文）")
-
 
 
 def _posts_cursor_impl(
@@ -8443,16 +7807,6 @@ def vibe_doctor(
                                   headers=headers)
     return _err("what 只支持 perf / supply / purge，收到 %r" % what,
                 'pass what="perf" (default), "supply" or "purge"')
-
-
-
-@mcp.tool()
-def vibe_perf(
-    minutes: int = 60,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    '''【已合并 2026-10-19】改用 vibe_doctor(...)。服务性能打点。'''
-    return _moved("vibe_perf", "vibe_doctor", {"what": "perf", "minutes": minutes})
 
 
 
