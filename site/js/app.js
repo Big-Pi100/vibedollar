@@ -3,8 +3,8 @@
  *
  * 架构: 数据层 + agent 服务。**app 端零 LLM、零编排** —
  *   候选由服务端持续积累 (lead_pool); 判定者有两种, 走同一套契约与同一把闸门:
- *     agent(LLM): vibe_leads → 自己的判据评分 → vibe_submit_score
- *     人(app):    vibe_leads → 看正文点相关/无关 → vibe_submit_score (60 / 1)
+ *     agent(LLM): vibe_leads → 自己的判据评分 → vibe_score
+ *     人(app):    vibe_leads → 看正文点相关/无关 → vibe_score (60 / 1)
  *   谁先领谁判, 服务端保证不重复领取/不重复评分 (见 docs/app-data-ui-refactor-design-20260911.md §4)。
  *
  * app 端职责: ① 展示产出 (交付/回收/词表命中/健康/优化历史/余额)
@@ -649,7 +649,7 @@
   // 2026-09-24 (owner: "将 Reddit account 作为一个左侧栏同等级的栏目, 而非弹窗"):
   //   账号不再走对话框 (profileDialog 已删), 改成**主区面板** —— 与订阅/养号同一层级:
   //   侧栏点条目 → 主区画内容, 打开订阅时再切回 tab 视图。数据仍是一次性全局配置
-  //   (vibe_outreach_profile), 侧栏行继续显示 "@user · karma N" 摘要。
+  //   (vibe_outreach(what=profile)), 侧栏行继续显示 "@user · karma N" 摘要。
   // 2026-09-25 (owner: "app 端其实只要做个最终交付的表格渲染就行了"): **交付表就是主视图**。
   //   · 不带 sid → 账号全部交付 (侧栏 Reddit account 入口)
   //   · 带 sid   → 只看这个订阅的交付 (侧栏点订阅进来; 原来那是 6 个管理 tab 的工作台入口)
@@ -727,7 +727,7 @@
         reddit_account_age_days: (a && a.value !== '') ? Number(a.value) : -1
       };
       sv.disabled = true;
-      call('vibe_outreach_profile', vals).then(function (r) {
+      call('vibe_outreach', Object.assign({ what: 'profile' }, vals)).then(function (r) {
         sv.disabled = false;
         if (r && r.ok) {
           var p = (r.profile) || {};
@@ -747,7 +747,7 @@
     // 首次进来拉一次 (与侧栏行共用同一份数据; 拉完重画, 免得输入框是空的)。
     //   2026-09-24: 同一次调用也回 karma 两条曲线 (self / observed)。
     if ((!PROFILE_LOADED || !KARMA_LOADED) && state.apiKey) {
-      call('vibe_outreach_profile', {}).then(function (r) {
+      call('vibe_outreach', { what: 'profile' }).then(function (r) {
         var p = (r && r.profile) || {};
         PROFILE.username = p.reddit_username || '';
         PROFILE.karma = p.reddit_karma;
@@ -774,7 +774,7 @@
     };
     if (PROFILE_LOADED) { show(); return; }      // 只取一次 (语言切换/统计刷新不重复往返)
     if (!state.apiKey) { el.textContent = T('prof.unset'); return; }
-    call('vibe_outreach_profile', {}).then(function (r) {
+    call('vibe_outreach', { what: 'profile' }).then(function (r) {
       var p = (r && r.profile) || {};
       PROFILE.username = p.reddit_username || '';
       PROFILE.karma = p.reddit_karma;
@@ -852,7 +852,7 @@
   var Q_READ_CAP = { free: 60, starter: 120, pro: 240 };  // < 服务端 read
   var qTimes = [];   // {t, kind:'score'|'ui'} 本页近窗调用 (近似时序)
 
-  function qIsScore(name) { return name === 'vibe_leads' || name === 'vibe_submit_score'; }
+  function qIsScore(name) { return name === 'vibe_leads' || name === 'vibe_score'; }
   // 还需等待 ms (0=可发): 按 kind 各自比对上限 (与服务端分桶一致)
   function qWaitMs(kind) {
     var now = Date.now();
@@ -1250,7 +1250,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       }).catch(function () {
         return Promise.all([
           call('vibe_balance', {}).catch(function () { return null; }),
-          call('vibe_list_subs', {}).catch(function () { return null; }),
+          call('vibe_subs', {}).catch(function () { return null; }),
         ]);
       }).then(function (rs) {
         var bal = rs[0], r = rs[1];
@@ -1339,7 +1339,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
 
   async function loadSubs(silent) {
     try {
-      var r = await call('vibe_list_subs', {});
+      var r = await call('vibe_subs', {});
       if (r && r.ok) {
         // 2026-10-19: 养号功能下线 —— 前端直接过滤掉 track_type='warmup' 的订阅，
           //   用户看不到入口（后端那些订阅也已全部 cancelled）。保留代码以便日后恢复。
@@ -1506,10 +1506,12 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     };
     if (!state.curSub) return;
     try {
-      var r = await call('vibe_sd_update', {
+      var r = await call('vibe_subscribe', {
         subscription_id: state.curSub.id,
-        supply_side: payload.supply_side, demand_side: payload.demand_side,
-        core_friction: payload.core_friction, demand_pain: payload.demand_pain,
+        update_sd: {
+          supply_side: payload.supply_side, demand_side: payload.demand_side,
+          core_friction: payload.core_friction, demand_pain: payload.demand_pain,
+        },
       });
       if (r && r.ok) {
         if (state.curSub) state.curSub.sd_json = JSON.stringify(r.sd_json || payload);
@@ -1570,10 +1572,10 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   // 批内本地补 delivered (relevant 提交后即时上屏)
   // 2026-09-06 队列: 缓存**无条件**写入 (后台为任意订阅补行), 视图仅当前订阅才刷新
   // 2026-09-12 (弹窗正文全空的根因): 行 id 必须是**交付行 id** (delivered_log.id),
-  //   不是 lead_pool.id —— 详情取正文 (vibe_get_delivered) 与结果标记
+  //   不是 lead_pool.id —— 详情取正文 (vibe_delivered) 与结果标记
   //   (vibe_mark_leads) 都按 delivered_log.id 定位。两个 id 空间互不相交
   //   (lead_pool 百万级 / delivered_log 几千级), 误用 lead id → 正文永远取不到、
-  //   标记静默 updated=0。dlIdByLead = 后端 vibe_submit_score 回传的 items 映射;
+  //   标记静默 updated=0。dlIdByLead = 后端 vibe_score 回传的 items 映射;
   //   拿不到时标 local:true (详情给"同步后重试", 不假装无正文)。
   function appendDeliveredLocal(sid, batch, results, dlIdByLead) {
     var byId = {};
@@ -1814,7 +1816,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   // ── 搜索面（Sub 清单）2026-09-11 §14 ─────────────────────────────
   // v2.2 起 product_match **只在该订阅的 sub 清单内匹配**; 清单为空 → 永不产出候选
   // (product_match.py:267 直接返回 matched=0)。app 以前只能管词表, 于是"建了订阅也
-  // 没货"。这里补齐: 看清单 / 按**名称或简介**搜索目录 (vibe_sub_search) /
+  // 没货"。这里补齐: 看清单 / 按**名称或简介**搜索目录 (vibe_catalog) /
   // 加删 (vibe_sub_list_update)。
   var SF_CACHE_MS = 60000;      // 搜索面清单缓存 (成功)
   // 2026-09-19: 失败也要记 (短 TTL) —— 否则渲染层永远停在 "Loading…"
@@ -1829,8 +1831,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     }
     var r = null;
     try {
-      r = await call('vibe_sub_list_update', {
-        subscription_id: sid, subs: [], mode: 'list' });
+      r = await call('vibe_subscribe', {
+        subscription_id: sid, update_sublist: [], sublist_mode: 'list' });
     } catch (e) { r = { ok: false, error: (e && e.message) || '' }; }
     if (state.curSub && state.curSub.id !== sid) return r;   // 订阅切换守卫
     state.sfCache[sid] = { ok: !!(r && r.ok), data: r, at: Date.now() };
@@ -2012,7 +2014,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     el.innerHTML = '<div class="kwmgr-empty">' + esc(T('common.loading')) + '</div>';
     var r = null;
     try {
-      r = await call('vibe_sub_search', { query: query, limit: 20, sort: 'subscribers' });
+      r = await call('vibe_catalog', { query: query, limit: 20, sort: 'subscribers' });
     } catch (e) { r = { ok: false, error: (e && e.message) || '' }; }
     renderSfResults(r);
   }
@@ -2027,8 +2029,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var btn = $('sfAddStale');
     busy(btn, true);
     try {
-      var r = await call('vibe_sub_list_update', {
-        subscription_id: s.id, subs: subs, mode: 'add' });
+      var r = await call('vibe_subscribe', {
+        subscription_id: s.id, update_sublist: subs, sublist_mode: 'add' });
       if (r && r.ok) {
         var q = (r.queued_for_pull || []).length;
         toast(T('sf.addStaleOk', { n: subs.length, q: q }), 'ok');
@@ -2049,15 +2051,15 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     var s = state.curSub;
     if (!s) return;
     try {
-      var r = await call('vibe_sub_list_update', {
-        subscription_id: s.id, subs: [sub], mode: mode });
+      var r = await call('vibe_subscribe', {
+        subscription_id: s.id, update_sublist: [sub], sublist_mode: mode });
       if (r && r.ok) {
         toast(mode === 'add' ? T('sf.added', { sub: sub }) : T('sf.removed', { sub: sub }), 'ok');
         await loadSubFace(s.id, true);
         renderSubFace();
         if (mode === 'add') {
           var qq = ($('sfQ') && $('sfQ').value || '').trim() || sub;
-          var rr = await call('vibe_sub_search', { query: qq, limit: 20 });
+          var rr = await call('vibe_catalog', { query: qq, limit: 20, sort: 'subscribers' });
           renderSfResults(rr);
         }
         renderPendingPane();   // 搜索面变了 → 阻断原因可能也变
@@ -2111,7 +2113,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         { name: 'vibe_subs', key: 'subs', args: { subscription_id: sid } },
         // 2026-09-12: 优化历史 — 按词变更 (kw_change_log) + 按次决策 (optimize_events)
         // 合并时间线 (app / skill agent / 营销自建 agent 同一读面)
-        { name: 'vibe_kw_history', key: 'hist', args: { subscription_id: sid, limit: 30 } },
+        { name: 'vibe_keywords', key: 'hist', args: { subscription_id: sid, history: true, limit: 30 } },
       ] }).catch(function () { return null; });
       if (_b && _b.ok && _b.data) {
         kwR = _b.data.kw || null;
@@ -2123,7 +2125,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
           .catch(function () { return null; });
         subR = await call('vibe_subs', { subscription_id: sid })
           .catch(function () { return null; });
-        histR = await call('vibe_kw_history', { subscription_id: sid, limit: 30 })
+        histR = await call('vibe_keywords', { subscription_id: sid, history: true, limit: 30 })
           .catch(function () { return null; });
       }
       if (!state.curSub || state.curSub.id !== sid) return; // 订阅切换守卫
@@ -2280,8 +2282,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     try {
       // 2026-09-12: 带 note 标"app UI 手动" —— kw_change_log 里 via 只是工具名,
       // app 与 agent 用的是同一个 api_key → 不带标签就分不清是谁改的
-      var r = await call('vibe_keyword_remove',
-                         { subscription_id: s.id, kw: kw, note: 'app UI' });
+      var r = await call('vibe_keyword_edit',
+                         { subscription_id: s.id, action: 'remove',
+                           items: [{ kw: kw }], note: 'app UI' });
       if (r && r.ok) {
         toast(T('kwmgr.delOk'), 'ok');
         kwCacheDrop(s.id); // 变更 → 缓存失效
@@ -2304,8 +2307,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     busy(btn, true, '…');
     try {
       // 2026-09-12: 同上 — 标"app UI 手动", 与 agent 的词变更可区分
-      var r = await call('vibe_keyword_add',
-                         { subscription_id: s.id, kw: kw, kw_type: typ, note: 'app UI' });
+      var r = await call('vibe_keyword_edit',
+                         { subscription_id: s.id, action: 'add',
+                           items: [{ kw: kw, kw_type: typ }], note: 'app UI' });
       if (r && r.ok) {
         inp.value = '';
         toast(T('kwmgr.addOk') + '「' + kw + '」', 'ok');
@@ -2616,8 +2620,8 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   //
   // 架构: app 端**不再**跑 LLM / 不再自动编排。候选由服务端持续积累,
   // 判定者有两种, 走**同一套契约与同一把服务端闸门**:
-  //   agent(LLM):  vibe_leads → 自己的判据评分 → vibe_submit_score
-  //   人(app):     vibe_leads → 看正文点相关/无关 → vibe_submit_score
+  //   agent(LLM):  vibe_leads → 自己的判据评分 → vibe_score
+  //   人(app):     vibe_leads → 看正文点相关/无关 → vibe_score
   // 跨端协同 (服务端已强制, 见 docs/app-data-ui-refactor-design-20260911.md §4):
   //   ① 原子领取 (new→sent RETURNING) → 两端不可能各领一次
   //   ② 未评分闸门 PENDING_LOCK=50 → 一端囤积, 另一端被锁时**拿回 pending 清单**
@@ -2660,7 +2664,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
 
   // ── 2026-09-12 P2: 勾选批量判定 (09-03 §6 定稿「单条独立评 + 勾选多条批量评」在此补齐) ──
   // 勾选是**纯客户端操作态** (不发请求、不计费): 勾一批 → 点「批量相关/无关」→ 落成标记
-  // → 底部「提交 N 条判定」统一回传 (vibe_submit_score 本就收数组)。会话内保存, 判完即清。
+  // → 底部「提交 N 条判定」统一回传 (vibe_score 本就收数组)。会话内保存, 判完即清。
   var pendSel = {};
   function pendSelMap(sid) { if (!pendSel[sid]) pendSel[sid] = {}; return pendSel[sid]; }
   function pendSelCount(sid) { return Object.keys(pendSelMap(sid)).length; }
@@ -3183,7 +3187,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     }
   }
 
-  // 提交本批人工判定 → vibe_submit_score
+  // 提交本批人工判定 → vibe_score
   async function pendSubmitClick() {
     var s = state.curSub;
     if (!s) return;
@@ -3215,7 +3219,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       // 2026-09-11 §13: 人工判定**覆盖**另一端 (agent) 已给出的判定 —
       // 带 override 让后端受理已判过的 delivered/rejected 并按本次翻转
       // (含交付账回滚), 响应 overridden 为实际翻转条数
-      r = await call('vibe_submit_score', { scores: scores, override: true });
+      r = await call('vibe_score', { scores: scores, override: true });
     } catch (e) {
       r = { ok: false, error: (e && e.message) || '' };
     }
@@ -3418,7 +3422,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     if (state.curSub && state.curSub.id === sid) state.wbRecState = 'loading';
     try {
       // 2026-09-06 A: 列表不带全文 (include_body=false) — 详情正文按需取
-      var r = await call('vibe_rejected', { subscription_id: sid, limit: 500, include_body: false });
+      var r = await call('vibe_leads', { status: 'rejected', subscription_id: sid, limit: 500, include_body: false });
       if (!r || !r.ok) { throw new Error(VibeLang.srv(r, 'bad resp')); }
       var rows = (r.data && r.data.rejected) || [];
       var entry = wbEntry(sid);
@@ -3687,7 +3691,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     ids.forEach(function (id) { OUT_BUSY[id] = true; });
     outScheduleRender();
     var calls = ids.map(function (id) {
-      return { name: 'vibe_outreach_advice', key: 'a' + id,
+      return { name: 'vibe_outreach', key: 'a' + id,
                args: { delivered_id: Number(id), include_body: false, include_prompt: false } };
     });
     call('vibe_bundle', { calls: calls }).then(function (res) {
@@ -3725,7 +3729,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     // (2026-09-14 owner: 避免首屏 3 条建议各带一份 ≤40KB 正文)
     // P4 (2026-09-19): 本工具要的是 **delivered_id** (delivered_log.id), 不是候选 id。
     // 老参数名 lead_id 服务端仍兼容, 但显式传 delivered_id 才不会踩"两套 id 同名"的坑。
-    call('vibe_outreach_advice', { delivered_id: Number(id), include_body: false, include_prompt: false }).then(function (r) {
+    call('vibe_outreach', { what: 'advice', delivered_id: Number(id), include_body: false, include_prompt: false }).then(function (r) {
       OUT_BUSY[id] = false;
       if (r && r.ok) {
         OUT_ADV[id] = r;
@@ -4014,7 +4018,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   //   为什么挂在复制这个动作上: 工作台上唯一"我拿走了文案去发"的信号就是它 (owner 定的
   //   口径), 而且不新增按钮 —— 少一个按钮就少一处"点了没反应"。
   function relDeclare(id) {
-    call('vibe_outreach_declare', { delivered_id: Number(id) }).then(function (r) {
+    call('vibe_outreach', { what: 'log', action: 'declare', delivered_id: Number(id) }).then(function (r) {
       if (!r || !r.ok) { toast(T('out.copied')); return; }   // 声明失败不打扰: 复制已成功
       if (r.confirmed) {                    // 服务端其实早已确认 → 拉权威列表
         var s = state.curSub;
@@ -4773,7 +4777,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   //   找到 → 计数从 declared 挪到 sent (前端就地同步); 没找到 → 老实告诉用户还没找到。
   async function relCheckNow(did) {
     try {
-      var r = await call('vibe_outreach_sent', { delivered_id: Number(did) });
+      var r = await call('vibe_outreach', { what: 'log', action: 'sent', delivered_id: Number(did) });
       var s = state.curSub;
       if (r && r.found) {
         var c = state.relCounts;
@@ -4808,7 +4812,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   function relConfirmLink(did) {
     var url = window.prompt(T('rel.linkPrompt'));
     if (!url) return;
-    call('vibe_outreach_confirm_link', { delivered_id: Number(did), permalink: String(url).trim() })
+    call('vibe_outreach', { what: 'log', action: 'confirm', delivered_id: Number(did), permalink: String(url).trim() })
       .then(function (r) {
         if (r && r.confirmed) {
           var c = state.relCounts;
@@ -4887,7 +4891,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
       '<div class="fld">' + esc(T('lead.body')) + '</div><pre class="body" id="dDelBody">' +
       (d.body ? esc(d.body) : esc(T('wb.loading'))) + '</pre>';
     openDrawer();
-    // 2026-09-06: 列表不带全文 → 详情按需取 (vibe_get_delivered; 顺带记回访)
+    // 2026-09-06: 列表不带全文 → 详情按需取 (vibe_delivered; 顺带记回访)
     if (!d.body && d.id) loadDeliveredBody(d);
   }
 
@@ -4896,7 +4900,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
   //   lead_pool.id / 记录不存在 / 网络失败) 被伪装成"这条没正文" —— 这正是
   //   "Related 弹窗 body 都是空"看不出来的原因。现在分开: 失败显式说失败 + 给出路。
   function loadDeliveredBody(d) {
-    call('vibe_get_delivered', { lead_id: d.id }).then(function (r) {
+    call('vibe_delivered', { lead_id: d.id }).then(function (r) {
       var el = $('dDelBody');
       if (!el) return; // 抽屉已关
       if (!r || r.ok === false) { bodyFail(el, d); return; }
@@ -4982,7 +4986,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     if (s) setOut(wbEntry(s.id).delivered, outcome);
     renderRelatedPane();
     try {
-      var r = await call('vibe_mark_leads', { lead_ids: [did], outcome: outcome });
+      var r = await call('vibe_leads', { mark: [{ lead_id: did, outcome: outcome }] });
       if (r && r.ok) {
         relCountsShift(prev, outcome);   // S5: chip 计数就地跟上 (无需刷新)
         renderRelatedPane();
@@ -5110,14 +5114,13 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     openDrawer();
     // 2026-09-06 A: 列表无全文 → 详情按需取 (vibe_rejected_body)
     if (!hasBody && lead.id) {
-      call('vibe_rejected_body', { lead_id: lead.id }).then(function (r) {
+      call('vibe_leads', { status: 'rejected', include_body: true, limit: 200 }).then(function (r) {
         var el = $('dRecBody');
         if (!el) return; // 抽屉已关
-        if (r && r.ok) {
-          el.textContent = r.body || T('lead.noBody');
-        } else {
-          el.textContent = T('lead.noBody');
-        }
+        // 2026-10-19: vibe_rejected_body 已并入 vibe_leads —— 从回收列表里按 id 找这条
+        var arr = (r && r.data && r.data.rejected) || [];
+        var it = arr.filter(function (x) { return x.id === lead.id; })[0];
+        el.textContent = (it && it.body) || T('lead.noBody');
       }).catch(function () {
         var el = $('dRecBody');
         if (el) el.textContent = T('lead.noBody');
@@ -5131,7 +5134,7 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     if (!s) return;
     if (!(await confirmDialog({ title: T('sub.cancel'), body: T('sub.cancelConfirm'),
                                 okText: T('sub.cancel'), danger: true }))) return;
-    call('vibe_unsubscribe', { subscription_id: s.id }).then(function (r) {
+    call('vibe_subscribe', { action: 'cancel', subscription_id: s.id }).then(function (r) {
       if (r && r.ok) {
         toast(T('sub.cancelledOk'), 'ok');
         backToSubs();
