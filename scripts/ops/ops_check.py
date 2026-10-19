@@ -895,18 +895,16 @@ if len(parts) >= 3:
 else:
     OUT["res"]["mem"] = "?"
 
-# 6.4 营销管线 DB 归属 (2026-08-25 O3: startup_pipeline 防 SQLite/PG 分裂)
+# 6.4 营销管线 DB 归属
+#  2026-08-25 O3 原为「防 SQLite/PG 分裂」：同时查两边，SQLite 多于 PG 就报 🔴。
+#  2026-10-19 修：2026-09-06 已移除 SQLite 双后端（db.py 的 db_conn() 恒 PG），
+#    SQLite 里根本没有 startup_pipeline 表 → 原实现每天抛 no such table，
+#    巡检永久挂一颗假红灯（狼来了，真红灯会被淹）。分裂已不可能，只查 PG。
 try:
-    import sqlite3 as _sq
-    _sq_c = _sq.connect(DB)
-    _n_sq = _sq_c.execute("SELECT COUNT(*) FROM startup_pipeline").fetchone()[0]
-    _sq_c.close()
     _pg_c = db_conn()
     _n_pg = _pg_c.execute("SELECT COUNT(*) FROM startup_pipeline").fetchone()[0]
     _pg_c.close()
-    OUT["mkt"] = {"sqlite": _n_sq, "pg": _n_pg,
-                  "status": ("🔴 分裂! 营销脚本写了 SQLite (PG 是权威)"
-                             if _n_sq > _n_pg else "✅")}
+    OUT["mkt"] = {"pg": _n_pg, "status": "✅"}
 except Exception as e:
     OUT["mkt"] = {"err": str(e)[:60], "status": "❌"}
 

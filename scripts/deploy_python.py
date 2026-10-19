@@ -315,8 +315,52 @@ def _start_keepserve(svc: str) -> str:
 
 
 def _stop_keepserve(name: str) -> None:
-    if name:
-        run_remote("sudo systemctl stop " + name, timeout=180)
+    """停保活实例。2026-10-19 P0: 原来**不看返回码** —— stop 失败也静默通过，
+    于是实例一直活着并在同端口分流请求（00:05 那个活了 15 小时才发现）。"""
+    if not name:
+        return
+    rc, out = run_remote("sudo systemctl stop " + name, timeout=180)
+    if rc == 0:
+        return
+    print("   ⚠️ 停保活实例失败 (rc=%s): %s —— 重试" % (rc, (out or "")[:100].replace("\n", " ")))
+    rc2, out2 = run_remote("sudo systemctl kill " + name + " 2>/dev/null; "
+                           "sudo systemctl stop " + name, timeout=180)
+    if rc2 != 0:
+        print("   ❌ 保活实例 %s 仍未被停 (rc=%s): %s" % (name, rc2, (out2 or "")[:100]))
+        print("      它此刻仍在同一端口上按 SO_REUSEPORT 分流请求 —— 必须手工停掉")
+
+
+def _sweep_stale_keepserve() -> int:
+    """把所有残留的 mcp-keepsv-* 停掉（不管是不是本次起的）。
+
+    2026-10-19 P0 事故：00:05 那次部署起的实例一直活到 15:45，与主 unit 同时
+    监听 8769（SO_REUSEPORT）→ 约一半 MCP 请求由旧代码处理；而部署自证只验
+    "端口在服务"，完全看不出来。只停"本次起的"不足以自愈，必须扫全量。
+    """
+    rc, out = run_remote(
+        "systemctl list-units 'mcp-keepsv-*' --all --no-legend --plain 2>/dev/null "
+        "| awk '{print $1}'", timeout=60)
+    names = [n for n in (out or "").split() if n.startswith("mcp-keepsv-")]
+    for n in names:
+        run_remote("sudo systemctl stop " + n, timeout=120)
+        run_remote("sudo systemctl reset-failed " + n, timeout=60)
+    if names:
+        print("   🧹 清掉 %d 个残留保活实例: %s" % (len(names), ", ".join(names)))
+    return len(names)
+
+
+def _verify_single_listener(ports: dict) -> list:
+    """重启完成 + 停保活之后，每个端口必须只有 1 个监听进程。
+
+    多于 1 个 = 有残留实例在分流（SO_REUSEPORT 允许多进程绑同端口），
+    请求会随机打到旧代码 —— 这是 00:05 事故的直接检测点。
+    """
+    bad = []
+    for svc, port in (ports or {}).items():
+        pids = _port_owner_pids(port)
+        if len(pids) > 1:
+            bad.append("%s:%s 有 %d 个监听进程 %s" % (svc, port, len(pids), sorted(pids)))
+    return bad
 
 
 # MCP 真握手探针 (2026-10-15 A): 200 + 响应体里出现 serverInfo 才算"真在服务"。
@@ -551,6 +595,15 @@ def deploy(files: list[str], restart: list[str] | None) -> int:
         #   旧版只查 `ss` → 老进程占着端口时**立刻假绿**(实测把一次 95s 线上中断盖住)。
         ok, problems = _wait_ready(svcs, ports, pids_before)
         _stop_keepserve(keep)
+        # 2026-10-19 P0: 不止停本次的 —— 历史遗留的 keepsv 会让请求打到旧代码
+        _sweep_stale_keepserve()
+        _dup = _verify_single_listener(ports)
+        if _dup:
+            print("   ❌ 端口上有多个监听实例 (SO_REUSEPORT 分流，请求会打到旧代码):")
+            for _d in _dup:
+                print("      " + _d)
+            ok = False
+            problems = list(problems or []) + _dup
         if keep:
             print("   停机时长: **对外 ≈0** —— 主 unit 重启耗时 %s, 期间由保活实例 %s 服务"
                   % (_fmt_ms(max(restart_ms, 0)), keep))
