@@ -52,7 +52,9 @@ RECENT_DAYS = 14          # 帖龄 <= 这些天算"还在动"
 RECENT_CAP = 4            # 还在动的帖最多刷几次
 OLD_CAP = 1               # 已定型的老帖只刷一次（修正幼年快照）
 MIN_GAP = 1800
-CHUNK = 50
+# 2026-10-19 实测: chunk=300 一轮 2.08s (168 ids/s), chunk=50 要 7 个串行请求 14.66s
+# (23.9 ids/s) —— **422 是按请求频率算的, 批次越小越容易撞**。
+CHUNK = 300
 LET_RATE_LIMIT_WINDOW = 600
 
 

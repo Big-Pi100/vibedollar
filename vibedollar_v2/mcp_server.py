@@ -6658,7 +6658,7 @@ def _refresh_board_heat(sub: str, window_days: int = 90, limit: int = 20,
         return {"requested": n, "refreshed_n": 0, "missing": 0, "candidates": 0,
                 "elapsed_s": round(time.time() - t0, 1)}
     try:
-        got = _as.ArcticShiftProvider().fetch_posts_by_ids(ids, chunk=50)
+        got = _as.ArcticShiftProvider().fetch_posts_by_ids(ids, chunk=300)
     except Exception as e:  # noqa: BLE001 — 刷不了就退化成"返回既有读数"
         return {"requested": n, "refreshed_n": 0, "missing": 0,
                 "candidates": len(ids),

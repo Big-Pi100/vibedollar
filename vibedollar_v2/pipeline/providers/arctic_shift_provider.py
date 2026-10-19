@@ -240,7 +240,7 @@ class ArcticShiftProvider(BaseProvider):
                 break
         return self._ok(posts)
 
-    def fetch_posts_by_ids(self, ids: list[str], chunk: int = 50) -> dict:
+    def fetch_posts_by_ids(self, ids: list[str], chunk: int = 300) -> dict:
         """按 post_id 批量回捞**当前**赞数/评论数 (2026-10-18 B: 热度刷新)。
 
         为什么需要: `post_store.score` 是**首次入库快照** (`INSERT OR IGNORE`,
@@ -252,7 +252,12 @@ class ArcticShiftProvider(BaseProvider):
         档案里查不到的 id (`/posts/ids` 对已归档外的帖返回空) **不出现**在结果里 ——
         调用方据此对"缺失"也计一次刷新, 否则这些行会被每轮重复选中。
 
-        批量上限: 实测一次 50 个 id 正常; 分块串行 (全局 _ARCTIC_LOCK 本来就串行)。
+        批量上限 (2026-10-19 实测改为 300): 一次 350 个 id **单请求 2.08s 全返**,
+        而 chunk=50 要发 7 个串行请求共 14.66s —— 有效吞吐差 7 倍 (23.9 vs 168.1 ids/s)。
+        **422 是按请求频率算的、不是按 payload 大小**: 测试里 422 恰好出现在 chunk=50
+        那组(7 连发), chunk=350 一次都没撞。所以"批次调大→422 变多"是反的:
+        批次越小、请求越多、越容易触发限流与重试退避。
+        300 是留了余量的值 (URL ≈2.4KB, 单次失败影响面可控且有重试)。
         限流: retries=2 + 快退避 —— 这条腿是**可选增益**, 不能像取货腿那样长等。
         """
         out: dict[str, dict] = {}
