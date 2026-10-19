@@ -65,12 +65,17 @@ deploy_frontend() {
 }
 
 deploy_skill() {
-  say "部署 skill 包（SKILL.md / SKILL.zh-CN.md）"
-  # 改完 skill 包很容易只 commit 不部署 —— 2026-10-19 就是靠 deploy_python 的自证才发现的
-  scp -o BatchMode=yes publish/vibedollar-skill/SKILL.md \
-       publish/vibedollar-skill/SKILL.zh-CN.md vibedollar:/tmp/ || return 1
+  say "部署 skill 包（全量：SKILL*.md + README + references + scripts + data）"
+  # ⚠️ 2026-10-19 教训：只传 SKILL*.md 会漏掉 references/scripts/data ——
+  #   agent 同样会读它们，旧工具名留在那里照样让它调不存在的东西。
+  local base=publish/vibedollar-skill
+  tar czf /tmp/skill_full.tgz -C "$base" \
+      README.md README.zh-CN.md SKILL.md SKILL.zh-CN.md SKILL-DESIGN-GUIDE.md \
+      references scripts data 2>/dev/null || { echo "  tar 失败"; return 1; }
+  scp -o BatchMode=yes /tmp/skill_full.tgz vibedollar:/tmp/ || return 1
   ssh -o BatchMode=yes vibedollar \
-    'sudo cp /tmp/SKILL.md /tmp/SKILL.zh-CN.md /opt/vibedollar/publish/vibedollar-skill/ && echo "  已更新"'
+    'cd /opt/vibedollar/publish/vibedollar-skill && sudo tar xzf /tmp/skill_full.tgz && \
+     echo "  已更新: $(grep -cE "^\| .vibe_[a-z_]+. \|" SKILL.md) 个工具行"'
 }
 
 case "$MODE" in
