@@ -1,4 +1,4 @@
-# MCP 工具面精简方案（58 → 20）
+# MCP 工具面精简方案（58 → 19，含下线养号）
 
 > 状态：**设计稿，未改任何代码**。基线：`vibedollar_v2/mcp_server.py`（8,478 行，58 个 `@mcp.tool`）。
 > 目标：让 agent 能一次选对工具，让用户看得懂我们提供什么。
@@ -138,7 +138,7 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 
 ---
 
-## 三、目标设计：20 个
+## 三、目标设计：19 个
 
 **统一原则**：
 1. `subscription_id` **全部可选** —— 只有一个订阅时自动使用，多个才要求指定
@@ -260,12 +260,6 @@ vibe_keyword_edit(
 >
 > **`include_body` 参数删除**：默认就带正文（**完整帖 = 线索 = 计费**，见 §7.5）。
 
-### 养号（1）
-
-| 工具 | 说明 |
-|---|---|
-| `vibe_warmup` | `what="subs" | "prompt" | "log" | "logged" | "status" | "threads" | "ramp"`（`ramp` 吸收 `vibe_account_ramp`） |
-
 ### 外联（1）
 
 | 工具 | 说明 |
@@ -286,7 +280,7 @@ vibe_keyword_edit(
 |---|---|
 | `vibe_doctor` | 吸收 `vibe_perf` / `vibe_supply_status` / `vibe_pool_purge`（**不含 `vibe_sub_health`** —— 它属于订阅域，并入 `vibe_subs`） |
 
-**合计 4+3+4+1+2+1+1+3 = 19 业务 + 1 内部 = 20。**
+**合计 4+3+4+1+2+1+3 = 18 业务 + 1 内部 = 19。**
 
 ---
 
@@ -444,6 +438,99 @@ vibe_delivery(subscription_id=0, format="json", limit=200, include_body=True,
 vibe_doctor(what="perf"|"supply"|"purge", minutes=60, subscription_id=0,
              kw="", sub="", out_of_scope=False, dry_run=True)
 ```
+
+## 四·六、养号功能整组下线（2026-10-19 owner 定调）
+
+> owner 原话：「养号我觉得应该整个砍掉，这个功能很不成功，用了效果不好还不如不用。
+> 用户应该自己在 sub 池里分析哪些 sub 适合自己养号，而不是所有用户都用同一个养号 sub 池、
+> 同一套话术，这样很快就会被封了。」
+
+### 4.6.1 数据佐证（生产实测，2026-10-19）
+
+| 指标 | 数值 |
+|---|--:|
+| 养号订阅（`product_subs.track_type='warmup'`） | **35** |
+| 抓取的养号帖（`lead_pool.track_type='warmup'`） | **92,017** |
+| 实际发出（其中 `status='delivered'`） | **9** |
+| 记账（`warmup_log`） | **1** |
+| 草稿（`warmup_draft`） | **4** |
+
+**转化率 = 9 / 92,017 ≈ 0.01%** —— 吃掉 9.2 万条帖的存储与取货预算，只换回 9 条真实行为。
+
+### 4.6.2 产品判断（owner）
+
+**核心问题不是"做得不好"，是"方向错了"**：
+
+- 所有用户共用**同一个养号 sub 池** + **同一套话术**
+- 这在 Reddit 侧是**高度可识别的模板化行为**，很快会被判定为操纵
+- 正确的做法是让用户**自己在候选 sub 池里分析哪些适合自己的账号**，而不是我们替他选
+
+也就是说：养号不该是一个"我们提供内容"的功能，最多是"我们提供 sub 候选与安全数据"。
+后者的能力已经有了 —— `vibe_community(kind="safety")` + `vibe_sub_catalog`。
+
+### 4.6.3 下线范围
+
+**① MCP 工具（7 个，全删不合并）**
+
+```
+vibe_warmup_subs      vibe_warmup_prompt    vibe_warmup_log
+vibe_warmup_logged    vibe_warmup_status    vibe_warmup_threads
+vibe_account_ramp     （养号体检，一并下线）
+```
+
+**② 代码（注意：养号不是独立子功能，它嵌在主线上）**
+
+| 位置 | 现状 | 处理 |
+|---|---|---|
+| `pipeline/warmup.py`（1,117 行） | 养号本体 | 删除 |
+| `pipeline/warmup_sub.py` | "养号 = 一条订阅" | 删除 |
+| `pipeline/warmup_match.py` | 养号帖匹配 | 删除 |
+| `product_match.py:825-828` | `is_warmup_sub_id()` 分支，养号帖进同一个 `lead_pool` | 移除分支 |
+| `lead_order.py:122` | `track_type` 第 15 列，**领取端据此分流回执与计费口径** | 移除 warmup 分支（只留 outreach） |
+| `karma_obs.py:47` | karma 统计按 warmup/outreach 分开 | 合并为单一 outreach 口径 |
+| `sub_safety.py:148-158` | 建表 `warmup_draft` / `warmup_log` | 停止建表（存量表保留只读） |
+| `v3_scheduler.py:1270` | monitor 腿里的"养号复查"（每 6h，已有 try/except） | 删除该段 |
+| `scripts/backfill_warmup_comments.py` | 一次性回填 | 删除 |
+| `scripts/ops/inspect.py` / `monitor_check.py` | 巡检里的养号项 | 移除 |
+
+**③ 数据**
+
+| 数据 | 量 | 处理建议 |
+|---|--:|---|
+| `lead_pool` 养号帖 | 92,017 | **删**（不删会持续占存储，且 `track_type='warmup'` 在领取端已无意义） |
+| `warmup_draft` | 4 | 删 |
+| `warmup_log` | 1 | 删 |
+| `product_subs` 养号订阅 | **35** | ⚠️ **不能静默删** —— 这是真实用户的订阅记录，需先通知 |
+
+**④ 文案**
+
+- `site/app.html`（养号界面）
+- `publish/vibedollar-skill/SKILL.zh-CN.md`（工作流里的养号步骤）
+- `publish/vibedollar-skill/references/` 下的养号说明
+
+### 4.6.4 执行顺序（不可颠倒）
+
+```
+① 停掉养号取货入口（product_match 的 warmup 分支）—— 不再产生新数据
+② 摘掉 7 个 MCP 工具（旧名直接报 tool_removed，指向 vibe_community / vibe_sub_catalog）
+③ 通知 35 个养号订阅用户（说明功能下线 + 替代路径）
+④ 清理 92,017 条 lead_pool 养号行（分批，先 COUNT 再 DELETE）
+⑤ 删代码文件 + 巡检项 + 文案
+⑥ 更新 AOCI 条目（warmup 相关 4 条）
+```
+
+**为什么①②要在通知之前**：先停止产生新数据、先摘掉入口，避免用户在这期间继续用；
+通知和通知后的宽限期是给用户"把已有草稿/记录导出"的时间（`warmup_draft` 只有 4 条，`warmup_log` 1 条，导完再删）。
+
+### 4.6.5 替代路径（下线后用户该用什么）
+
+| 原来用养号做什么 | 下线后用 |
+|---|---|
+| 找适合养号的社区 | `vibe_sub_catalog(query=)` 自己筛 |
+| 判断某社区的安全边界 | `vibe_community(kind="safety", sub=)` |
+| 看社区里什么内容被认可 | `vibe_sub_posts(order="score")` + `vibe_community(kind="commenters")` |
+
+**我们不再替用户生成养号内容**——这正是 owner 指出的方向错误。
 
 ## 五、兼容策略：**旧名不保留，直接报错**（2026-10-19 owner 定调）
 
