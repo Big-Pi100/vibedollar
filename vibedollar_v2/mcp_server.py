@@ -2061,9 +2061,15 @@ def vibe_delivered(
 # ── 订阅模式 (v2.2: product 监控订阅) ──────────────────
 @mcp.tool()
 def vibe_subscribe(
-    product: str,
+    product: str = "",
+    action: str = "create",
+    subscription_id: int = 0,
     enable_competitor_kw: bool = True,
     track_type: str = "outreach",
+    update_sd: "dict | None" = None,
+    update_sublist: "list | None" = None,
+    sublist_mode: str = "replace",
+    note: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """订阅一个产品监控 — 后台持续分析 Reddit, 线索自动积累, 随时 vibe_leads 秒回。
@@ -2085,6 +2091,27 @@ def vibe_subscribe(
 
     消耗现有配额: vibe_leads 领取线索时计入月配额。
     """
+
+    # 2026-10-19: 订阅域写操作合并（原 vibe_unsubscribe / vibe_sd_update /
+    #   vibe_sub_list_update 三个工具）。**每个分支自己鉴权**，分发层不鉴权 ——
+    #   否则内层再鉴一次就是双倍限流。
+    _a = (action or "create").strip().lower()
+    if _a == "cancel":
+        return _unsubscribe_impl(subscription_id, headers=headers)
+    if update_sd is not None:
+        _sd = {k: v for k, v in (update_sd or {}).items()
+               if k in ("supply_side", "demand_side", "core_friction", "demand_pain")}
+        return _sd_update_impl(subscription_id, headers=headers, **_sd)
+    if update_sublist is not None:
+        return _sublist_update_impl(subscription_id, subs=list(update_sublist or []),
+                                    mode=sublist_mode, note=note, headers=headers)
+    if _a != "create":
+        return _err("action 只能是 'create' 或 'cancel'，收到 %r" % action,
+                    "pass action='create' (default) or 'cancel' (with subscription_id)")
+    if not (product or "").strip():
+        return _err("创建订阅需要 product",
+                    "pass product='your product description'")
+
     key = _require_auth(headers)
     product = product.strip()
     # 2026-08-30 固化: 订阅描述强制完整 (词表聚焦前提 — 短描述=词表泛化
@@ -4478,6 +4505,18 @@ def vibe_unsubscribe(
     subscription_id: int,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    """【已合并 2026-10-19】改用 vibe_subscribe(action="cancel", subscription_id=...)。
+
+    取消后已积累的线索保留，系统停止持续跟踪 —— 行为与原来完全一致。
+    """
+    return _moved("vibe_unsubscribe", "vibe_subscribe",
+                  {"action": "cancel", "subscription_id": subscription_id})
+
+
+def _unsubscribe_impl(
+    subscription_id: int,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """取消产品订阅 (已积累的线索保留, 系统停止持续跟踪)。"""
     key = _require_auth(headers)
     conn = _init_db()
@@ -5614,6 +5653,26 @@ def vibe_opt_log(
 
 @mcp.tool()
 def vibe_sd_update(
+    subscription_id: int,
+    supply_side: str = "",
+    demand_side: str = "",
+    core_friction: str = "",
+    demand_pain: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_subscribe(update_sd={...})。
+
+    供需四段是"用户可编辑的判定口径"，四段一起传：
+      vibe_subscribe(subscription_id=N, update_sd={"supply_side": ..., "demand_side": ...,
+                                                   "core_friction": ..., "demand_pain": ...})
+    """
+    return _moved("vibe_sd_update", "vibe_subscribe",
+                  {"subscription_id": subscription_id,
+                   "update_sd": {"supply_side": supply_side, "demand_side": demand_side,
+                                 "core_friction": core_friction, "demand_pain": demand_pain}})
+
+
+def _sd_update_impl(
     subscription_id: int,
     supply_side: str = "",
     demand_side: str = "",
@@ -6829,6 +6888,22 @@ def vibe_pool_purge(
 
 @mcp.tool()
 def vibe_sub_list_update(
+    subscription_id: int,
+    subs: list[str] = None,
+    mode: str = "replace",
+    note: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_subscribe(update_sublist=[...], sublist_mode=...)。
+
+    mode="replace"（默认）/ "add" / "remove" / "list"（只看拉取状态，不动清单）。
+    """
+    return _moved("vibe_sub_list_update", "vibe_subscribe",
+                  {"subscription_id": subscription_id, "update_sublist": subs or [],
+                   "sublist_mode": mode, "note": note})
+
+
+def _sublist_update_impl(
     subscription_id: int,
     subs: list[str] = None,
     mode: str = "replace",
