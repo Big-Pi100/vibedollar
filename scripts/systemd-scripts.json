@@ -140,7 +140,7 @@
   {
    "live": "/opt/vibedollar/publish/vibedollar-skill/SKILL.md",
    "repo": "publish/vibedollar-skill/SKILL.md",
-   "md5": "f66df2cbc777327d9037eb7a16f2e814",
+   "md5": "74cfbf64016963435d6dec262a913d99",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -148,7 +148,7 @@
   {
    "live": "/opt/vibedollar/publish/vibedollar-skill/SKILL.zh-CN.md",
    "repo": "publish/vibedollar-skill/SKILL.zh-CN.md",
-   "md5": "4e5c9f17271f1a71d08668cd6e36fae2",
+   "md5": "97ee85bdf2e088cd727ceef982fbb637",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -670,6 +670,7 @@
    "scripts/debug_whyq.py",
    "scripts/deploy.md",
    "scripts/deploy_creem.sh",
+   "scripts/deploy_manual.sh",
    "scripts/deploy_material.sh",
    "scripts/deploy_python.py",
    "scripts/deploy_site.sh",
