@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# 手动部署（GitHub Actions 停摆期间的替代路径）
+#
+# 背景：2026-10-19 起 GitHub Actions 因账单问题不启动（"recent account payments have failed"），
+#   deploy.yml / secret-scan 都是 4 秒 failure。仓库有核心资产（keyword_expander / signal_lexicon /
+#   计费阈值），**不能为了跑 CI 临时公开**，所以走手动。
+#
+# 用法：
+#   bash scripts/deploy_manual.sh check      # 只看漂移，不动线上
+#   bash scripts/deploy_manual.sh backend    # 部署所有漂移的 .py + 刷新 systemd 清单
+#   bash scripts/deploy_manual.sh frontend   # 部署 site/js/app.js + site/*.html + bump ?v=
+#   bash scripts/deploy_manual.sh skill      # 部署 publish/vibedollar-skill 的 SKILL*.md
+#   bash scripts/deploy_manual.sh all        # backend + frontend + skill
+#
+# 前置：
+#   - SSH 别名 vibedollar（~/.ssh/config，直连 43.160.214.151）
+#   - 业务机 sudo 免密（部署脚本一直在用）
+#
+# 收尾自检（每次部署后必看）：
+#   - backend: 自证输出「漂移 0」，且 8769 只有一个监听进程
+#   - frontend: curl 公网拿到新 ?v= 且内容含本次改动
+#   - 全部完成后跑 test_doc_contract_guards（工具面/资产版本守卫）
+
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+
+MODE="${1:-check}"
+PY=/e/vibedollar/venv/bin/python
+[ -x "$PY" ] || PY=python
+
+say() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
+
+check_drift() {
+  say "检查 .py 漂移（98 个受管文件）"
+  python scripts/deploy_python.py --check-only 2>&1 | grep -E "比对|漂移|缺失" | tail -3
+}
+
+deploy_backend() {
+  say "部署漂移的 .py"
+  # --check-only 的漂移清单 → 交给 deploy_python 逐个部署（它自己会 LF 归一 + 刷新清单 + 自证）
+  local drifted
+  drifted=$(python scripts/deploy_python.py --check-only 2>&1 \
+            | grep "🔴 漂移:" | sed 's/.*漂移: *//' | tr -d '\r')
+  if [ -z "$drifted" ]; then
+    echo "  无漂移，跳过"
+    return 0
+  fi
+  echo "  待部署: $drifted"
+  # shellcheck disable=SC2086
+  python scripts/deploy_python.py $drifted 2>&1 | tail -14
+}
+
+deploy_frontend() {
+  say "部署前端（app.js + HTML）"
+  # 必须一起传：app.html 里的 ?v= 变了而 app.js 没变（或反过来），会让用户命中旧缓存
+  scp -o BatchMode=yes site/js/app.js site/app.html site/account.html vibedollar:/tmp/ || return 1
+  ssh -o BatchMode=yes vibedollar 'cd /opt/vibedollar/site && \
+    sudo cp /tmp/app.js js/app.js && \
+    sudo cp /tmp/app.html app.html && \
+    sudo cp /tmp/account.html account.html && \
+    echo "  版本号: $(grep -o "app.js?v=[0-9a-z]*" app.html)"'
+  say "公网自检"
+  ssh -o BatchMode=yes vibedollar \
+    'curl -s -o /dev/null -w "  HTTP %{http_code}\n" "https://vibedollar.net/js/app.js?$(grep -o "app.js?v=[0-9a-z]*" /opt/vibedollar/site/app.html | cut -d= -f2 | sed "s/^/v=/")"'
+}
+
+deploy_skill() {
+  say "部署 skill 包（SKILL.md / SKILL.zh-CN.md）"
+  # 改完 skill 包很容易只 commit 不部署 —— 2026-10-19 就是靠 deploy_python 的自证才发现的
+  scp -o BatchMode=yes publish/vibedollar-skill/SKILL.md \
+       publish/vibedollar-skill/SKILL.zh-CN.md vibedollar:/tmp/ || return 1
+  ssh -o BatchMode=yes vibedollar \
+    'sudo cp /tmp/SKILL.md /tmp/SKILL.zh-CN.md /opt/vibedollar/publish/vibedollar-skill/ && echo "  已更新"'
+}
+
+case "$MODE" in
+  check)    check_drift ;;
+  backend)  deploy_backend ;;
+  frontend) deploy_frontend ;;
+  skill)    deploy_skill ;;
+  all)
+    deploy_backend
+    deploy_frontend
+    deploy_skill
+    say "收尾：跑守卫测试"
+    python tests/test_doc_contract_guards.py 2>&1 | tail -2
+    ;;
+  *)
+    echo "用法: bash scripts/deploy_manual.sh [check|backend|frontend|skill|all]"
+    exit 2 ;;
+esac
