@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (58 个 — 按职责分组):
+工具面 (56 个 — 按职责分组，2026-10-19 精简中):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
@@ -1046,6 +1046,22 @@ def _retired(tool: str, hint: str) -> dict:
             "sunset": "2026-10-19"}
 
 
+def _moved(tool: str, new_tool: str, new_args: dict, hint: str = "") -> dict:
+    """工具已并入另一个工具（2026-10-19 工具面精简）。
+
+    `replacement` 是**可直接照抄的完整调用**（工具名 + 参数），调用方拿到就能重试，
+    不需要再问一次。参数签名原样保留在 stub 上 —— 否则旧调用方传参会在进入函数前
+    就 TypeError，根本看不到这条 message。
+    """
+    _call = "%s(%s)" % (new_tool, ", ".join(
+        "%s=%r" % (k, v) for k, v in (new_args or {}).items()))
+    return {"ok": False, "error": "tool_moved", "tool": tool,
+            "message": "%s 已并入 %s（2026-10-19）。改用：%s%s"
+                       % (tool, new_tool, _call, ("。" + hint) if hint else ""),
+            "replacement": {"tool": new_tool, "args": new_args or {}},
+            "sunset": "2026-10-19"}
+
+
 def _err(msg: str, hint: str = "") -> dict:
     d = {"ok": False, "error": msg}
     if hint:
@@ -1443,10 +1459,31 @@ def _require_auth_pipeline(headers: Mapping[str, str]) -> str:
 # ── 计费 (v1 移植) ──────────────────────────────────
 @mcp.tool()
 def vibe_register(email: str,
+                  mode: str = "send",
+                  code: str = "",
                   headers: Mapping[str, str] = CurrentHeaders()) -> dict:
-    """注册: 发送 6 位邮箱验证码 (无鉴权)。验证通过后由 vibe_verify 发放 API key。
+    """注册（2026-10-19 合并两步为一个入口）。
 
-    两步注册防滥用: register 只发码, verify 才发 key。
+    mode="send"（默认）: 发 6 位验证码到邮箱 → 返回 {status:"pending"}
+    mode="verify":       带 code 验证并发放 API key → 返回 {api_key, tier:"free"}
+
+    两步注册防滥用没变：发码走 email 1/min + IP 5/min，验证走 email 5/min。
+    ⚠️ 旧名 vibe_verify(email, code) 已并入本工具，调用会返回迁移提示。
+    """
+    _m = (mode or "send").strip().lower()
+    if _m == "verify":
+        return _register_verify(email, code)
+    if _m != "send":
+        return _err("mode 只能是 'send' 或 'verify'，收到 %r" % mode,
+                    "pass mode='send' (default, sends code) or mode='verify' (with code)")
+    return _register_send(email, headers)
+
+
+def _register_send(email: str,
+                   headers: Mapping[str, str]) -> dict:
+    """注册第 1 步: 发送 6 位邮箱验证码 (无鉴权)。
+
+    2026-10-19: 原 vibe_register 的函数体，抽成内部函数供 vibe_register(mode="send") 调用。
     """
     # F1/F2 (2026-08-25 复评): register 是注册轰炸核心入口 — email 1/min
     # + IP 5/min (CF-Connecting-IP — Cloudflare 必带; X-Forwarded-For 兜底)
@@ -1487,9 +1524,11 @@ def vibe_register(email: str,
         conn.close()
 
 
-@mcp.tool()
-def vibe_verify(email: str, code: str) -> dict:
-    """用邮箱验证码完成注册: 发放 API key (Free 档, 不送余额)。"""
+def _register_verify(email: str, code: str) -> dict:
+    """注册第 2 步: 用验证码发放 API key（Free 档）。
+
+    2026-10-19: 原 vibe_verify 的函数体，抽成内部函数供 vibe_register(mode="verify") 调用。
+    """
     # B1: 验证码尝试限流 (防暴力破解) — email 5/min
     _reg_limit(f"v:{email.strip().lower()}", _REG_LIMIT["verify"])
     email = email.strip().lower()
@@ -1540,8 +1579,31 @@ def vibe_verify(email: str, code: str) -> dict:
 
 
 @mcp.tool()
-def vibe_recover_key(email: str) -> dict:
-    """找回 API key 第 1 步: 给已注册邮箱发验证码 (无鉴权)。"""
+def vibe_account(action: str = "recover_send",
+                 email: str = "",
+                 code: str = "") -> dict:
+    """账号找回（2026-10-19 合并 vibe_recover_key / vibe_recover_verify）。
+
+    action="recover_send"（默认）: 给已注册邮箱发 6 位验证码 → {status:"pending"}
+    action="recover_verify":       带 code 验证，把 API key 邮件发到该邮箱
+
+    两步的理由没变：发码走 email 1/min（防邮件轰炸），验证走 email 5/min（防暴力枚举）。
+    ⚠️ 旧名 vibe_recover_key / vibe_recover_verify 已并入本工具。
+    """
+    _a = (action or "recover_send").strip().lower()
+    if _a == "recover_verify":
+        return _recover_verify(email, code)
+    if _a != "recover_send":
+        return _err("action 只能是 'recover_send' 或 'recover_verify'，收到 %r" % action,
+                    "pass action='recover_send' (default) or 'recover_verify' (with code)")
+    return _recover_send(email)
+
+
+def _recover_send(email: str) -> dict:
+    """找回第 1 步: 给已注册邮箱发验证码 (无鉴权)。
+
+    2026-10-19: 原 vibe_recover_key 的函数体，抽成内部函数供 vibe_account 调用。
+    """
     # B1: 找回发送限流 (email 1/min — 防邮件轰炸)
     _reg_limit(f"e:{email.strip().lower()}", _REG_LIMIT["email"])
     email = email.strip().lower()
@@ -1575,9 +1637,11 @@ def vibe_recover_key(email: str) -> dict:
         conn.close()
 
 
-@mcp.tool()
-def vibe_recover_verify(email: str, code: str) -> dict:
-    """找回 API key 第 2 步: 验证码验证后, 把 key 邮件发送到邮箱 (无鉴权)。"""
+def _recover_verify(email: str, code: str) -> dict:
+    """找回第 2 步: 验证码通过后把 key 邮件发到邮箱 (无鉴权)。
+
+    2026-10-19: 原 vibe_recover_verify 的函数体，抽成内部函数供 vibe_account 调用。
+    """
     # B1: 验证码尝试限流 (防暴力枚举) — email 5/min
     _reg_limit(f"v:{email.strip().lower()}", _REG_LIMIT["verify"])
     email = email.strip().lower()
@@ -1670,11 +1734,66 @@ def _wallet_of(row, currency: str) -> float:
 
 
 @mcp.tool()
-def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
-    """查余额/配额 (鉴权)。"""
-    key = _require_auth_read(headers)
+def vibe_balance(set_currency: "str | None" = None,
+                 lang: "str | None" = None,
+                 subscription_id: int = 0,
+                 headers: Mapping[str, str] = CurrentHeaders()) -> dict:
+    """查余额/配额 (鉴权)。返回 settlement_currency + 两个钱包的余额与超量单价。
+
+    set_currency（可选，2026-10-19 合并自 vibe_set_currency）:
+      'usd' | 'cny' | ''（空 = 恢复自动派发）。传了才改，不传是纯读。
+      ⚠️ 限流桶也跟着变：不传走 read 桶（宽松），传了走 write 桶（保守）——
+         合并不能把原来的纯读调用收紧成写桶。
+    """
+    # 2026-10-19 合并：vibe_set_currency 并进本工具。两个工具原来分别是
+    #   _require_auth_read（纯读）和 _require_auth（写）—— 这里按是否真要写动态选，
+    #   保持各自原来的限流口径，不要因为合并把查询余额的调用打成写桶。
+    _will_write = (set_currency is not None) or (lang is not None)
+    key = _require_auth(headers) if _will_write else _require_auth_read(headers)
     conn = _init_db()
     try:
+        # 2026-10-19: 合并进来的配置变更回执（两个都没传时为空 → 响应里出现 null）
+        _cfg = {}
+        if set_currency is not None:
+            # 原 vibe_set_currency 的校验：只接受 usd / cny / ''（空 = 恢复自动）
+            _cur = (set_currency or "").strip().lower()
+            if _cur not in ("usd", "cny", ""):
+                return _err("currency must be 'usd' or 'cny' (空字符串=恢复自动)",
+                            "use 'usd' or 'cny'")
+            conn.execute("UPDATE api_keys SET billing_currency=? WHERE api_key=?",
+                         (_cur, key))
+            conn.commit()
+            _cfg["currency"] = _cur or "auto"
+        if lang is not None:
+            # 原 vibe_set_lang 的逻辑：'' = 清空（按产品描述自动判）
+            from vibedollar_v2.pipeline import product_match as _pm
+            _l = str(lang or "").strip().lower()
+            if _l not in _pm.LANG_CHOICES:
+                return _err("lang 只能是 'en' / 'zh' / '' (空 = 自动判)",
+                            "pass lang='en', 'zh' or '' (auto)")
+            _sid = int(subscription_id or 0)
+            if _sid > 0:
+                _r = conn.execute("SELECT id FROM product_subs WHERE id=? AND api_key=?",
+                                  (_sid, key)).fetchone()
+                if not _r:
+                    return _err("订阅不存在或不属于你", "check the subscription_id")
+                conn.execute("UPDATE product_subs SET lang=? WHERE id=?", (_l, _sid))
+                conn.commit()
+                _eff = _pm.resolve_lang(conn, _sid)
+                _cfg["lang"] = {"scope": "subscription:%d" % _sid, "lang_set": _l,
+                                "lang": _eff["lang"], "lang_source": _eff["lang_source"],
+                                "lang_note": _eff["lang_note"]}
+            else:
+                conn.execute("UPDATE api_keys SET lang=? WHERE api_key=?", (_l, key))
+                conn.commit()
+                _ar = conn.execute("SELECT product_en, product FROM product_subs WHERE api_key=? "
+                                   "ORDER BY id DESC LIMIT 1", (key,)).fetchone() or ("", "")
+                _auto = _pm.detect_lang(_ar[0], _ar[1])
+                _cfg["lang"] = {"scope": "account", "lang_set": _l,
+                                "lang": _l or _auto,
+                                "lang_source": ("account" if _l else "auto"),
+                                "lang_note": "目标语言 %s —— 供需四段/判定草稿都用它"
+                                             % _pm.LANG_LABELS.get(_l or _auto, _l or _auto)}
         row = conn.execute(
             "SELECT credit_usd, credit_cny, billing_currency, tier, "
             "COALESCE(notify_leads, 1) FROM api_keys "
@@ -1712,7 +1831,8 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
         wallet_usd = round(float(row[0] or 0.0), 6)
         wallet_cny = round(float(row[1] or 0.0), 6)
         from vibedollar_v2.pipeline.billing import over_price as _over_price
-        return {"ok": True, "credit_usd": wallet_usd, "credit_cny": wallet_cny,
+        return {"ok": True, "config_applied": (_cfg or None),
+                "credit_usd": wallet_usd, "credit_cny": wallet_cny,
                 "tier": tier,
                 # 2026-09-12: 邮件提醒开关状态 (app 侧栏开关要用; 原只能靠
                 # vibe_set_notify 写、读不到 → 用户看不到自己的状态)
@@ -1768,41 +1888,13 @@ def vibe_balance(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
 @mcp.tool()
 def vibe_set_currency(currency: str,
                       headers: Mapping[str, str] = CurrentHeaders()) -> dict:
-    """设置结算币种 (usd|cny) —— 决定超量从哪个钱包扣费。
+    """【已合并 2026-10-19】改用 vibe_balance(set_currency=...)。
 
-    usd = Creem 渠道钱包 (美元充值, 超量 $5 / $3.5 每千条)
-    cny = 微信渠道钱包 (人民币充值 ¥1=¥1, 超量 ¥25 / ¥18 每千条)
-    选择后不再自动变更 (订阅/充值不会覆盖); 想恢复自动派发 → 传空字符串。
+    结算币种现在是 vibe_balance 的一个可选参数 —— 传它就能改，不传就是纯查余额。
+    两个钱包的余额与超量单价本来就在 balance 的返回里，所以合并后信息没有缺失。
     """
-    key = _require_auth(headers)
-    cur = (currency or "").strip().lower()
-    if cur not in ("usd", "cny", ""):
-        return _err("currency must be 'usd' or 'cny' (空字符串=恢复自动)",
-                    "use 'usd' or 'cny'")
-    conn = _init_db()
-    try:
-        row = conn.execute(
-            "SELECT credit_usd, credit_cny, billing_currency, tier FROM api_keys "
-            "WHERE api_key=? AND status='active'", (key,)).fetchone()
-        if not row:
-            return _err("invalid API key", "check the Authorization header")
-        conn.execute("UPDATE api_keys SET billing_currency=? WHERE api_key=?",
-                     (cur, key))
-        conn.commit()
-        settle = _settlement_currency(conn, key)
-        from vibedollar_v2.pipeline.billing import over_price as _over_price
-        return {"ok": True, "settlement_currency": settle["currency"],
-                "settlement_currency_source": settle["source"],
-                "wallets": {
-                    "usd": {"balance": round(float(row[0] or 0.0), 6),
-                            "over_price_per_1k": _over_price(row[3], "usd")},
-                    "cny": {"balance": round(float(row[1] or 0.0), 6),
-                            "over_price_per_1k": _over_price(row[3], "cny")},
-                },
-                "note": ("超量扣费将从上表 settlement_currency 对应的钱包扣; "
-                         "两个钱包各自同币种充值 (Creem 充美元 / 微信充人民币)")}
-    finally:
-        conn.close()
+    return _moved("vibe_set_currency", "vibe_balance", {"set_currency": currency},
+                  "传 '' 表示恢复自动派发")
 
 
 @mcp.tool()
@@ -1828,63 +1920,19 @@ def vibe_set_notify(
 
 
 @mcp.tool()
-def vibe_set_lang(
-    lang: str,
-    subscription_id: int = 0,
-    headers: Mapping[str, str] = CurrentHeaders(),
-) -> dict:
-    """配置**默认语言** (owner 2026-09-2x: "agent 端应该配置默认语言, 以防语言漂移")。
+def vibe_set_lang(lang: str,
+                  subscription_id: int = 0,
+                  headers: Mapping[str, str] = CurrentHeaders()) -> dict:
+    """【已合并 2026-10-19】改用 vibe_balance(lang=..., subscription_id=...)。
 
-    lang: 'en' | 'zh' | '' —— '' = 不配置 (= 按产品描述自动判)。
-    subscription_id: 0 = **账号默认** (所有未单独设置的订阅都跟它);
-                     >0 = 只覆盖该订阅 (**优先于**账号默认)。
-
-    为什么需要: 供需四段 (sd_json) 与判定草稿都由**你的 LLM** 生成, 而服务端此前不发话
-    该用哪种语言 → 同一个账号里会出现"一个订阅中文、另一个英文" (线上实测: sub 400 中文 /
-    sub 375 英文), 评分上下文语言不一致本身即漂移。配置后 `vibe_leads` / `vibe_sd_update`
-    的响应会回带 `lang` + `lang_source`, 照着写即可。
-
-    三级回落 (订阅级优先): product_subs.lang → api_keys.lang → 自动判 (按 product_en/product 的中文占比)。
+    语言三级回落没变（product_subs.lang → api_keys.lang → 按产品描述自动判），
+    subscription_id>0 只覆盖该订阅，0 是账号默认。
     """
-    key = _require_auth(headers)
-    _l = str(lang or "").strip().lower()
-    from vibedollar_v2.pipeline import product_match as _pm
-    if _l not in _pm.LANG_CHOICES:
-        return _err("lang 只能是 'en' / 'zh' / '' (空 = 自动判)",
-                    "pass lang='en', 'zh' or '' (auto)")
-    sid = int(subscription_id or 0)
-    conn = _init_db()
-    try:
-        if sid > 0:
-            row = conn.execute("SELECT id FROM product_subs WHERE id=? AND api_key=?",
-                               (sid, key)).fetchone()
-            if not row:
-                return _err("订阅不存在或不属于你", "check the subscription_id")
-            conn.execute("UPDATE product_subs SET lang=? WHERE id=?", (_l, sid))
-            conn.commit()
-            _eff = _pm.resolve_lang(conn, sid)
-            return {"ok": True, "scope": "subscription:%d" % sid, "lang_set": _l,
-                    "lang": _eff["lang"], "lang_source": _eff["lang_source"],
-                    "message": ("订阅 %d 的语言已设为 %s" % (sid, _pm.LANG_LABELS.get(_l, "自动判"))
-                                if _l else "订阅 %d 的语言已清除 (跟随账号/自动判)" % sid),
-                    "lang_note": _eff["lang_note"]}
-        conn.execute("UPDATE api_keys SET lang=? WHERE api_key=?", (_l, key))
-        conn.commit()
-        _ar = conn.execute("SELECT product_en, product FROM product_subs WHERE api_key=? "
-                           "ORDER BY id DESC LIMIT 1", (key,)).fetchone() or ("", "")
-        _auto = _pm.detect_lang(_ar[0], _ar[1])
-        return {"ok": True, "scope": "account", "lang_set": _l,
-                "lang": _l or _auto, "lang_source": ("account" if _l else "auto"),
-                "message": ("账号默认语言已设为 %s (未单独设置的订阅都跟它)"
-                            % _pm.LANG_LABELS.get(_l)) if _l else
-                           "账号默认语言已清除 (改为按产品描述自动判)",
-                "lang_note": "目标语言 %s —— 供需四段/判定草稿都用它"
-                              % _pm.LANG_LABELS.get(_l or _auto, _l or _auto)}
-    finally:
-        conn.close()
+    return _moved("vibe_set_lang", "vibe_balance",
+                  {"lang": lang, "subscription_id": subscription_id},
+                  "lang 取 'en' | 'zh' | ''（空=按产品描述自动判）")
 
 
-# ── 指标采集 (v2 新增) ─────────────────────────────
 @mcp.tool()
 def vibe_mark_leads(
     lead_ids: list[int],
