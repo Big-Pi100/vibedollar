@@ -159,7 +159,7 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 | 工具 | 说明 |
 |---|---|
 | `vibe_subscribe` | `action="create"`（默认）/ `"cancel"`；`update_sd=`（供需四段）/ `update_sublist=`（sub 清单） |
-| `vibe_subs` | 列表；`detail="health"` 拿健康；`subscription_id` 可选 |
+| `vibe_subs` | **一次返回全部**：订阅列表 + 每条订阅的线索统计（new/sent/delivered/rejected）+ 健康 + sub 命中统计。**不用 `detail=` 参数** |
 | `vibe_catalog` | `query=` 检索候选 sub（合并 catalog + search） |
 
 ### 线索（4）
@@ -224,7 +224,7 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 
 | 工具 | 说明 |
 |---|---|
-| `vibe_doctor` | 吸收 `vibe_perf` / `vibe_supply_status` / `vibe_pool_purge` / `vibe_sub_health` |
+| `vibe_doctor` | 吸收 `vibe_perf` / `vibe_supply_status` / `vibe_pool_purge`（**不含 `vibe_sub_health`** —— 它属于订阅域，并入 `vibe_subs`） |
 
 **合计 4+3+4+2+4+1+1+3 = 22 业务 + 1 内部 = 23。**
 
@@ -242,10 +242,10 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 | `vibe_mark_leads` | `vibe_leads(mark=[...])` |
 | `vibe_list_subs` | `vibe_subs()` |
 | `vibe_unsubscribe` | `vibe_subscribe(action="cancel", subscription_id=)` |
-| `vibe_sub_health` | `vibe_subs(detail="health")` |
+| `vibe_sub_health` | `vibe_subs()` —— 健康字段已包含在返回里，不需要单独取 |
 | `vibe_sub_catalog` | `vibe_catalog(query=)` |
 | `vibe_sub_search` | `vibe_catalog(query=)` |
-| `vibe_subs`（sub 命中统计） | `vibe_subs(detail="subs")` |
+| `vibe_subs`（原 sub 命中统计语义） | `vibe_subs()` —— 与订阅列表是同一个返回，命中统计是其中的字段 |
 | `vibe_rejected` | `vibe_leads(status="rejected")` |
 | `vibe_rejected_body` | `vibe_leads(status="rejected", include_body=True)` |
 | `vibe_export_leads` | `vibe_leads(format="export")` |
@@ -282,69 +282,72 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 
 ---
 
-## 五、兼容策略：旧名保留 + 报错带新用法
+## 五、兼容策略：**旧名不保留，直接报错**（2026-10-19 owner 定调）
 
-### 保留期：4 周
+> owner 原话：「不需要保留，只要访问旧接口有正确返回报错就行了。」
 
-旧工具名**不删**，改成薄壳转发到新实现。这样：
+### 5.1 原则
 
-- 已接入的 agent 无感
-- 我们拿到干净的新接口
-- 到期后统一摘除
+**不留转发层，不留过渡期。** 旧工具名当场失效，报错必须让调用方**一眼知道怎么改**。
 
-### 报错信息（用户要求：必须包含新用法）
+理由：留转发 = 两套并存 = 校验/限流/审计各写两份（正是工具膨胀的成因）。
+一次性切断，报错当成迁移文档。
 
-**两种情况都要带新用法**：
+### 5.2 报错必须自带可执行的新调用
+
+**`replacement` 字段必须是完整参数、可直接照抄，agent 拿到后能立刻重试，不需要再来问一次。**
 
 ```python
-# ① 旧工具被调用时 —— 正常转发，但结果里带迁移提示
-{
-  "ok": True,
-  "data": {...},
-  "deprecated": {
-    "tool": "vibe_rejected",
-    "replaced_by": "vibe_leads(status=\"rejected\")",
-    "sunset": "2026-11-16",
-    "note": "旧名仍可用，但请改调 vibe_leads(status=\"rejected\", include_body=true)；"
-            "本工具将在 2026-11-16 后移除。"
-  }
-}
-
-# ② 旧工具入参已不被支持时 —— 明确报错 + 可直接照抄的新写法
+# ① 工具被合并 —— 最常见
 {
   "ok": False,
-  "error": "unsubscribe_requires_action",
-  "message": "vibe_unsubscribe 已合并进 vibe_subscribe。请改调："
-             "vibe_subscribe(action=\"cancel\", subscription_id=123)",
-  "replacement": {
-    "tool": "vibe_subscribe",
-    "args": {"action": "cancel", "subscription_id": 123}
-  }
+  "error": "tool_moved",
+  "message": "vibe_rejected 已移除。改用：vibe_leads(status=\"rejected\")",
+  "replacement": {"tool": "vibe_leads", "args": {"status": "rejected"}}
 }
 
-# ③ 已合并的写操作 —— 指向新工具，并说明能力没丢
+# ② 工具被合并但参数也变了（如 keyword 的批量化）
 {
   "ok": False,
-  "error": "tool_merged",
-  "message": "vibe_opt_log 已并入 vibe_keyword_edit。记账能力不变，请改调："
-             "vibe_keyword_edit(action=\"log_opt\", outcome=\"mined\", reason=..., n_new_kw=3)",
-  "replacement": {"tool": "vibe_keyword_edit", "args": {"action": "log_opt"}}
+  "error": "tool_moved",
+  "message": "vibe_keyword_add 已移除。改用：vibe_keyword_edit(action=\"add\", items=[\"your word\"])",
+  "replacement": {"tool": "vibe_keyword_edit",
+                  "args": {"action": "add", "items": ["<要加的词>"]}}
 }
 
-# ④ 工具名拼错/不存在 —— 给出最接近的候选
+# ③ 工具名拼错 —— 给最接近的候选，不给一堆无关的
 {
   "ok": False,
   "error": "tool_not_found",
-  "message": "没有 viber_leads 这个工具。你是不是要 vibe_leads？",
-  "suggestions": ["vibe_leads", "vibe_delivered"],
-  "all_tools": "调 vibe_app_bootstrap 可一次拿齐当前可用的工具面说明"
+  "message": "没有 viber_leads。你是不是要 vibe_leads？",
+  "suggestions": ["vibe_leads", "vibe_delivered"]
+}
+
+# ④ 工具被删除（正文已默认返回，不再有补读工具）
+{
+  "ok": False,
+  "error": "tool_removed",
+  "message": "vibe_post_body 已删除：vibe_sub_top_posts / vibe_sub_corpus 现在默认返回正文。"
+             "只有 post_id 时用 vibe_sub_corpus(post_id=...)",
+  "replacement": {"tool": "vibe_sub_corpus", "args": {"post_id": "<post_id>"}}
 }
 ```
 
-**实现要点**：`replacement` 字段必须是**可直接照抄的完整调用**（工具名 + 参数），
-不是文字描述——agent 会直接拿它重试。
+### 5.3 内部工具（用户不该看到的）
 
----
+`vibe_perf` / `vibe_supply_status` / `vibe_pool_purge` 并进 `vibe_doctor` 后，
+旧名**直接从工具面摘除**（不注册），所以调用方看到的是 `tool_not_found`，
+`suggestions` 里给 `vibe_doctor`。
+
+### 5.4 迁移成本由谁承担
+
+- **我们**：一次性改完 21 个工具 + 旧名 stub（只回错误）+ 62 处文案
+- **调用方**：按报错改调用。因为 `replacement` 是完整参数，改造成本是一次机械替换
+
+### 5.5 上线窗口
+
+**切换是原子的**——部署瞬间所有用旧名的 agent 都会失败，直到它们按报错改正。
+建议在业务低峰部署，并提前把报错模板和映射表（§四）发出去。
 
 ## 六、对外文案定位（改前清单）
 
@@ -523,24 +526,33 @@ vibe_sub_corpus(post_id="abc123")   # 单条直取，同样返回全字段、同
 
 ## 八、实施计划
 
-| 阶段 | 内容 | 风险 | 预计 |
-|---|---|---|---|
-| **P0** | 5 个内部工具并成 `vibe_doctor`，`vibe_opt_log` 停用 | 极低（用户本不用） | 1h |
-| **P1** | 旧名薄壳转发 + `deprecated` 提示（不改调用方） | 低 | 2h |
-| **P2** | 五组成对合并（leads/delivered/keywords/warmup/outreach） | 中（改实现） | 3h |
-| **P3** | `subscription_id` 全部可选（取用户唯一订阅） | 中（触碰鉴权路径） | 2h |
-| **P4** | 文案同步（站点 5 处 + skill 包 49 处） | 低（文本） | 2h |
-| **P5** | 4 周后摘除旧名 | — | — |
+> **不保留兼容 ⇒ 不能分阶段上线。** 中间态会出现"新名可用但旧名还活着"的两套并存，
+> 那正是要消灭的东西。所以 P0–P4 必须在**同一次发布**里完成。
 
-**每阶段独立可回滚**，P0/P1 可以先上，观察一轮再继续。
+| 阶段 | 内容 | 预计 |
+|---|---|---|
+| **P0** | 实现 21 个新工具（含 `vibe_subs` 全字段返回、内容拉取带正文） | 4h |
+| **P1** | 旧名改 stub：**只返回 §5.2 的四类错误**，不做任何转发 | 2h |
+| **P2** | `subscription_id` 全部可选（取用户唯一订阅） | 2h |
+| **P3** | 文案同步：站点 5 处 + skill 包 49+ 处 + 根 README 13 处 + 工具面 19 处「免费」 | 2h |
+| **P4** | 本地回归（21 个工具逐个跑通 + 旧名四类报错各验一次） | 2h |
+| **P5** | 低峰期一次性发布 | — |
+
+**回滚方式**：整包回滚到上一版（因为是一次性切换，没有中间态可停）。
 
 ---
 
-## 九、待你确认
+## 九、已确认的决策（2026-10-19 owner）
 
-1. **23 这个粒度**够不够，还是再激进一点（比如把「内容探索」4 个也并成 `vibe_sub(kind=)`）
-2. **保留期 4 周**是否合适
-3. ~~`vibe_opt_log` 停用影响~~ → **已查清，不能停用**：skill 包的 `SKILL.md:131`、
-   `scripts/kw_mine.md:37,94`、`scripts/kw_opt.md:26`、`README.md:162` 都在用它记账。
-   已改为并入 `vibe_keyword_edit(action="log_opt")`，能力保留（客户端 app 不调它，`site/app.html` 只调 3 个工具）
-4. **`vibe_subs` 的两种语义**（订阅列表 vs sub 命中统计）是否该彻底拆开而不是靠 `detail=` 区分
+| # | 原问题 | 决策 |
+|--:|---|---|
+| 1 | 21 个粒度够不够 | **可以，就按这个** |
+| 2 | 保留期 4 周是否合适 | **不保留**。旧接口只要返回**正确的报错**即可（见 §五） |
+| 3 | `vibe_opt_log` 停用影响 | **不能停**。skill 包的 `SKILL.md:131` / `scripts/kw_mine.md` / `kw_opt.md` 都在用它记账 → 并入 `vibe_keyword_edit(action="log_opt")` |
+| 4 | `vibe_subs` 两种语义是否拆开 | **不拆、也不用 `detail=` 参数**。列表返回时**直接带上全部命中统计字段**（线索统计 + 健康 + sub 命中） |
+
+### 仍然开放的两点（不阻塞 P0）
+
+- `vibe_sub_corpus(post_id=)` 这个"只有 id 时单取"的重载要不要做 —— 取决于你认为该场景是否存在
+- 部署时点：一次性切换会让所有旧名调用方当场失败，需选低峰并提前通知
+
