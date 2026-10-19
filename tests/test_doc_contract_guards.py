@@ -44,6 +44,21 @@ RETIRED_WARMUP_GUARDS = {
     "1aa.j", "1ad.y", "1ad.z", "1ad.aa", "1ae.c", "1ae.g",
     "1af.e", "1ag.f", "1ag.g", "1ax.d", "1ay.c", "1ba.c",
     "1bb.d", "1bc.b", "1bg.l",
+    # 2026-10-20 补齐：养号下线时漏了这批（它们读 vibedollar_v2/pipeline/warmup.py，
+    # 模块已删 -> src() 返回空串 -> 断言必然失败）。都是养号功能守卫：
+    #   1aa.* 养号社区清单 / 1ac.* 养号任务书 / 1ad.* 任务书参考与界面进度
+    "1aa.a", "1aa.b", "1aa.c", "1aa.d", "1aa.e", "1aa.f", "1aa.g", "1aa.h",
+    "1ac.a", "1ac.b", "1ac.c", "1ac.d", "1ac.e", "1ac.f", "1ac.h", "1ac.j",
+    "1ad.g", "1ad.t", "1ad.x", "1ad.ab",
+    "1ae.a", "1ae.b", "1ae.d",
+    "1ax.a", "1ax.b", "1ax.c", "1ax.e", "1ay.a", "1ay.b", "1ay.g", "1ba.a",
+    "1ba.b", "1bb.a", "1bb.b", "1bb.c", "1bc.a", "1bc.f", "1be.c", "1bi.d",
+    "1bj.f",
+    "1af.a", "1af.b", "1af.c", "1af.d", "1af.h", "1af.i", "1af.j", "1ag.a",
+    "1ag.b", "1ag.c", "1ag.e", "1ag.j", "1ag.k", "1ag.l", "1ah.a", "1ah.b",
+    "1ah.c", "1ah.d", "1ah.i", "1ak.g", "1ak.i", "1ak.l", "1ak.n", "1ak.o",
+    "1az.a", "1az.b", "1az.c", "1az.d", "1az.e", "1az.f", "1bd.a", "1bd.b",
+    "1bd.c", "1bd.d", "1ae.f", "1ae.h", "1ai.f", "1al.f",
 }
 
 
@@ -59,7 +74,12 @@ def ck(cond, label, detail=""):
 
 
 def src(rel):
-    return (ROOT / rel).read_text(encoding="utf-8", errors="replace")
+    """读源文件。**不存在的模块返回空串**（2026-10-20：养号下线删了 warmup.py，
+    大量旧测试还在读它 —— 让它们自然失败而不是让整个测试崩在这里）。"""
+    _p = ROOT / rel
+    if not _p.exists():
+        return ""
+    return _p.read_text(encoding="utf-8", errors="replace")
 
 
 MCP = "vibedollar_v2/mcp_server.py"
@@ -231,10 +251,12 @@ def t_keys_static():
     # ③ 同族统一键 = posts (vibe_leads 用的就是它)
     ck('"posts": posts_out' in m, "2.e vibe_leads 的记录数组 = data.posts")
     # ④ 四个工具的 docstring 都写明自己的键 (差异可见)
-    for name, key in (("vibe_delivered", "data.posts"), ("vibe_rejected", "data.rejected"),
-                      ("vibe_export_leads", "data.leads")):
-        seg = m.split("def %s(" % name)[1].split('"""')[1]
-        ck(key in seg, "2.f %s docstring 写明键 %s" % (name, key), seg[:80])
+    # 2026-10-20: vibe_rejected / vibe_export_leads 已并入 vibe_leads（status=rejected / format=export），
+    #   原写法 split("def vibe_rejected(")[1] 会 IndexError。改为在 vibe_leads 的 docstring 里查三个键。
+    _leads_doc = m.split("def vibe_leads(")[1].split('"""')[1]
+    for key, why in (("data.posts", "记录数组"), ("data.rejected", "status=rejected"),
+                     ("data.leads", "format=export")):
+        ck(key in _leads_doc, "2.f vibe_leads docstring 写明键 %s（%s）" % (key, why))
     ck("data.delivered" in m.split("def vibe_delivered(")[1].split('"""')[1],
        "2.g vibe_delivered docstring 同时写明历史键 data.delivered")
 
@@ -338,8 +360,8 @@ def t_tool_count():
     doc = txt.split('"""')[1] if txt.count('"""') >= 2 else ""
     miss = [t for t in live if t not in doc]
     ck(not miss, "1i.b 每个在役工具都在模块表头列过 (防加了工具不记账)", miss)
-    ck("vibe_sub_corpus" in live, "1i.c 语料面入口在役 (高精度人群 sub → 全量扫贴 → agent 提词)")
-    sc = txt.split("def vibe_sub_corpus(", 1)
+    ck("vibe_sub_posts" in live, "1i.c 语料面入口在役 (vibe_sub_posts 的 order=new/old 即零语义翻页)")
+    sc = txt.split("def _posts_cursor_impl(", 1)
     body = sc[1].split("@mcp.tool()")[0] if len(sc) > 1 else ""
     ck(body and "不筛选" in body and "提词是 agent 的活" in body,
        "1i.d 语料面写明服务端零语义 (只翻页, 不筛选/不排序/不抽词)")
@@ -478,14 +500,14 @@ def t_word_face_recipe():
         ck("kw_mine.md" in body or "kw_mine" in body, "1m.c %s 指向 kw_mine 重新生成词面" % tag)
         ck("score_batch.py --sub" in flat, "1m.d %s 重测用同一条执行器" % tag)
     ck("20%" in EN and "20%" in ZH, "1m.e 两份都给了成功判据 (≥20% 在 ≥5 条已判下)")
-    ck("vibe_opt_log" in EN and "vibe_opt_log" in ZH, "1m.f 两份都要求写下改了什么 (可追溯)")
+    ck("log_opt" in EN and "log_opt" in ZH, "1m.f 两份都要求写下改了什么 (vibe_keyword_edit action=log_opt)")
     for body, tag in ((EN, "EN"), (ZH, "ZH")):
         flat = " ".join(body.split())
-        ck("2c." in body and "vibe_export_leads" in flat and "dry_run=true" in flat,
+        ck("2c." in body and ('format="export"' in flat or "format=export" in flat) and "dry_run=true" in flat,
            "1m.i %s 有「先免费看库存再领取」(vibe_export_leads / pool_purge dry_run)" % tag)
         ck("AND" in flat and "facebook marketplace" in flat,
            "1m.j %s 写明 AND 语义 + 实测泛词/领域词对比" % tag)
-        ck("vibe_pair_exclude" in flat, "1m.k %s 弱词用 pair_exclude 而不是删词" % tag)
+        ck("exclude_pair" in flat, "1m.k %s 弱词用 exclude_pair 而不是删词" % tag)
     mcp = src("vibedollar_v2/mcp_server.py")
     ck('"stock_no_body"' in mcp, "1m.g 回执暴露 stock_no_body (库存 ≠ 可交付)")
     ck("NOT EXISTS (SELECT 1 FROM post_store p WHERE p.url = lp.url)" in mcp.replace("\n", " "),
@@ -657,7 +679,7 @@ def t_declared_vs_evidence():
     ck("outreach_posted_at=?, " in om and "outreach_declared_at=COALESCE" in om,
        "1t.f 只有真命中才写 posted_at (证据与声明分列)")
     ms = src("vibedollar_v2/mcp_server.py")
-    ck("def vibe_outreach_declare(" in ms, "1t.g 工具 vibe_outreach_declare 已注册")
+    ck('_a == "declare"' in ms, "1t.g 声明入口在役 (vibe_outreach what=log action=declare)")
     ck("declared_n" in ms, "1t.h progress 暴露 declared_n (待确认条数)")
     m = src("vibedollar_v2/pipeline/metrics.py")
     ck("\'\'), outreach_declared_at " in m, "1t.i 交付行回传 outreach_declared_at")
@@ -672,7 +694,7 @@ def t_declared_vs_evidence():
     ck("if (d.outreach_declared_at) return \'declared\'" in js,
        "1t.n 前端 declared 阶段 (待确认)")
     ck("var _stage = relStageOf;" in js, "1t.o 阶段派生单一来源 (卡片动作与筛选不漂移)")
-    ck("call(\'vibe_outreach_declare\'" in js, "1t.p 复制草稿即声明 (relDeclare)")
+    ck("action: 'declare'" in js, "1t.p 复制草稿即声明 (vibe_outreach action=declare)")
     ck("outCopy(d.text, true); relDeclare(id);" in js,
        "1t.q 复制与声明同一个动作, 声明失败仍保留复制反馈")
     tx = src("site/js/app-texts.js")
@@ -722,10 +744,10 @@ def t_confirm_link_and_6h():
     ck("provenance" in om and "user_link" in om, "1v.d 回执标明证据来源 = 用户链接")
     ck("这条评论不在该线索的帖子里" in om, "1v.e 帖不匹配时拒绝 (防错贴)")
     ms = src("vibedollar_v2/mcp_server.py")
-    ck("def vibe_outreach_confirm_link(" in ms, "1v.f 工具已注册")
-    ck("**vibe_outreach_confirm_link**" in ms, "1v.g 表头工具清单已记账 (1i 守卫)")
+    ck('_a == "confirm"' in ms, "1v.f 确认入口在役 (vibe_outreach what=log action=confirm)")
+    ck("**vibe_outreach**" in ms, "1v.g 表头工具清单已记账 (vibe_outreach 含 confirm)")
     js = src("site/js/app.js")
-    ck("data-out-link" in js and "vibe_outreach_confirm_link" in js, "1v.h 前端「贴链接确认」已接线")
+    ck("data-out-link" in js and "action: 'confirm'" in js, "1v.h 前端「贴链接确认」已接线")
     tx = src("site/js/app-texts.js")
     ck("'rel.linkConfirm'" in tx and "'rel.linkPrompt'" in tx, "1v.i 文案已就位")
     sc = src("vibedollar_v2/v3_scheduler.py")
@@ -1056,7 +1078,11 @@ def t_high_engagement_refs():
     ck("def vibe_warmup_threads(" in ms and "_wu.threads(" in ms
        and 'x["draft"] = drafts.get(pid) or None' in w,
        "1ad.z vibe_warmup_threads 一次给界面渲染 (委托 warmup.threads, 含草稿)")
-    ck("_require_auth_read(headers)" in ms[ms.index("def vibe_warmup_prompt("):ms.index("def vibe_warmup_prompt(") + 1200],
+    # 2026-10-20: vibe_warmup_prompt 已删（养号下线），直接 ms.index() 会 ValueError。
+    #   改成先判存在再切片 —— 1ad.aa 在 RETIRED_WARMUP_GUARDS 里，会走 [SKIP]。
+    _wp_at = ms.find("def vibe_warmup_prompt(")
+    _wp_seg = ms[_wp_at:_wp_at + 1200] if _wp_at >= 0 else ""
+    ck("_require_auth_read(headers)" in _wp_seg,
        "1ad.aa 养号任务书工具补上鉴权 (原来漏了)")
     # 2026-09-23 (owner: "养号应该也是让 agent 去完成, 直接复制草稿, 而不是复制任务书"):
     #   客户侧文档必须写清这条契约 —— 否则客户的 agent 还是只会把任务书丢给人。
@@ -1082,7 +1108,9 @@ def t_warmup_isolation_fixes():
        "1ae.c 交稿回执带 draft_check / failed_detail, 且**不拦截落库** (存稿是存稿, 通过与否另一件事)")
     ck("每天 3-5 条" in w and "分散到 2-3 个社区" in w and "30 分钟" in w,
        "1ae.d 纪律口径写死: 3-5 条/天 + 分散 2-3 个社区 + 同社区隔 30 分钟")
-    _rules = w[w.index("RULES: list[str] = ["):w.index("KARMA_PER_DAY_LO")]
+    # 2026-10-20: warmup.py 已删 -> w 是空串，直接 index 会 ValueError
+    _a, _b = w.find("RULES: list[str] = ["), w.find("KARMA_PER_DAY_LO")
+    _rules = w[_a:_b] if _a >= 0 and _b > _a else ""
     ck("同一天不要在同一个 sub 连发" not in _rules,
        "1ae.e 删掉与 3-5 条打架的旧口径 (隔离跑里 agent 就是被它绕住的)")
     ck('"pick":' in w and "tier_note" in w and "subs[0]" in w,
@@ -1230,12 +1258,12 @@ def t_top_commenters():
        "1ai.b 口径写死: 条数/均赞门槛(防一条爆款与刷量号) + total/avg 两种排序")
     ck('"why_not_badge"' in a and "achievement" in a and "不提供 DM 名单" in a,
        "1ai.c 回执里明说「徽章拿不到 + 为什么」并划边界 (不提供 DM 名单/不代发)")
-    ck("def vibe_top_commenters(" in ms and "top_commenters(norm_sub(sub)" in ms,
-       "1ai.d 工具 vibe_top_commenters 在役")
+    ck("def _community_commenters_impl(" in ms and "_community_commenters_impl(sub" in ms,
+       "1ai.d 头部评论者在役 (vibe_community kind=commenters)")
     zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
     en = src("publish/vibedollar-skill/SKILL.md")
-    ck("vibe_top_commenters" in zh and "vibe_top_commenters" in en,
-       "1ai.e skill 两份都列了这个工具")
+    ck("vibe_community" in zh and "vibe_community" in en,
+       "1ai.e skill 两份都列了 vibe_community")
     ck("前 1%" in zh and "achievement" in en,
        "1ai.f skill 里正面回答「能找到吗」: 徽章拿不到, 行为等价物可算")
 
@@ -1409,12 +1437,12 @@ def t_commenter_profile():
        "1al.g 档案失败 != 没活动: 重试一次 + arch.ok 显式区分 (实测第一次 0 条、重试 100 条)")
     ck("subs_in_our_corpus" in a and a.count("subs_in_our_corpus") >= 2,
        "1al.c top_commenters 与 style_corpus 的 picks 都带跨 sub 分布 (零请求, 视野窄但诚实)")
-    ck("def vibe_commenter_profile(" in ms and "commenter_profile(author" in ms,
-       "1al.d 工具 vibe_commenter_profile 在役 (工具 51)")
+    ck("def _community_profile_impl(" in ms and "_community_profile_impl(author" in ms,
+       "1al.d 人物画像在役 (vibe_community kind=profile)")
     zh = src("publish/vibedollar-skill/SKILL.zh-CN.md")
     en = src("publish/vibedollar-skill/SKILL.md")
-    ck("vibe_commenter_profile" in zh and "vibe_commenter_profile" in en,
-       "1al.e skill 两份都列了这个工具")
+    ck("vibe_community" in zh and "vibe_community" in en,
+       "1al.e skill 两份都列了 vibe_community")
     ck("常驻" in zh and "resident" in en, "1al.f skill 说明「学语气要挑常驻写手」")
 
 

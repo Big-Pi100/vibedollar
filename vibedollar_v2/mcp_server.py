@@ -6814,6 +6814,66 @@ def vibe_sub_posts(
 
 
 
+def _refresh_board_heat(sub: str, window_days: int = 90, limit: int = 20,
+                        sort: str = "score", offset: int = 0,
+                        refresh_max: int = 50) -> dict:
+    """按需刷新这次榜的前若干条（2026-10-18 晚，方案 C）。
+
+    后台调度腿（`pipeline/heat_refresh.py`）每 30 分钟按**名次横扫** 100 条，是长跑；
+    调用方要"现在这个数就准"时，这条路同步刷**它正要看的这几条**，然后重排返回。
+
+    刻意做小：默认 50 条、硬上限 50 = **1 个上游请求**（`/posts/ids` 按 chunk=50 分批），
+    5~15 秒。不做无限量 —— 那是把调度腿的活搬进请求线程，会把 429 和被拖死的调用方
+    一起引来。撞 429（近 10 分钟内）直接让路，返回 `skipped=rate_limited` 而不阻塞。
+    """
+    t0 = time.time()
+    try:
+        n = max(1, min(int(refresh_max or 50), 50))
+    except (TypeError, ValueError):
+        n = 50
+    try:
+        lim = max(1, min(int(limit or 20), n))
+    except (TypeError, ValueError):
+        lim = 20
+    from vibedollar_v2.pipeline import post_store as _ps
+    try:
+        from vibedollar_v2.pipeline.providers import arctic_shift_provider as _as
+        if _as.rate_limited_recently(600):
+            return {"requested": n, "refreshed_n": 0, "missing": 0,
+                    "skipped": "rate_limited",
+                    "note": "上游近 10 分钟撞过 429，本次不刷（返回的是库里的既有读数）",
+                    "elapsed_s": round(time.time() - t0, 1)}
+    except Exception:  # noqa: BLE001 — 探针失败不该挡住读
+        _as = None
+    pre = _ps.top_posts(sub, window_days=window_days, limit=lim, sort=sort, offset=offset)
+    if pre.get("error"):
+        return {"requested": n, "refreshed_n": 0, "missing": 0,
+                "error": pre["error"], "elapsed_s": round(time.time() - t0, 1)}
+    ids = [str(it.get("post_id") or "") for it in (pre.get("items") or [])]
+    ids = [i for i in ids if i]
+    if not ids:
+        return {"requested": n, "refreshed_n": 0, "missing": 0, "candidates": 0,
+                "elapsed_s": round(time.time() - t0, 1)}
+    try:
+        got = _as.ArcticShiftProvider().fetch_posts_by_ids(ids, chunk=300)
+    except Exception as e:  # noqa: BLE001 — 刷不了就退化成"返回既有读数"
+        return {"requested": n, "refreshed_n": 0, "missing": 0,
+                "candidates": len(ids),
+                "error": f"{type(e).__name__}: {str(e)[:80]}",
+                "elapsed_s": round(time.time() - t0, 1)}
+    rows = []
+    for pid in ids:
+        v = got.get(pid)
+        rows.append((pid, v.get("score"), v.get("comments_count")) if v
+                    else (pid, None, None))
+    st = _ps.apply_heat_refresh(rows)
+    return {"requested": n, "candidates": len(ids),
+            "refreshed_n": st.get("ok", 0), "missing": st.get("miss", 0),
+            "elapsed_s": round(time.time() - t0, 1),
+            "note": ("这 N 条的赞数已当场重读并回写；missing>0 = 档案里查不到这几条帖"
+                     "（已删/太新未进档案），它们的值仍是首次快照")}
+
+
 def _posts_ranked_impl(
     sub: str,
     window_days: int = 90,
