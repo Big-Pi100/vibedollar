@@ -2,11 +2,11 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (57 个 — 按职责分组，2026-10-19 精简中):
+工具面 (58 个 — 按职责分组，2026-10-19 精简中):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / vibe_mark_leads / (cancel 走支付平台)
   订阅-线索 7:  vibe_subscribe / vibe_list_subs / vibe_unsubscribe / vibe_leads /
-                  vibe_submit_score / vibe_score_discuss / vibe_delivered(+get_delivered)
+                  vibe_score (评分回传 + 分歧查看/回应) / vibe_delivered (列表 + 单条详情) [旧名 vibe_submit_score / vibe_score_discuss / vibe_get_delivered 已合并]
   误杀回收 3:   vibe_rejected(+include_body 列表去正文) / vibe_rejected_body(详情按需取) /
                   vibe_recover_lead        (2026-09-05 回收闭环; 09-06 A 首拉提速)
   数据导出 1:   vibe_export_leads (2026-09-08 客户数据导出 — delivered/rejected/new)
@@ -44,7 +44,7 @@
                   **vibe_warmup_log** (养号台账 + **进监控**: 收评论链接/comment_id, 当场查存活) /
                   **vibe_warmup_logged** (已发清单 = 监控名单: 存活/赞数/有人回 + 复查次数) /
 **vibe_warmup_status** (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来")
-  交付详情 1:   vibe_get_delivered (单条交付详情; 仅详情级调用记回访, 防翻页虚高)
+  交付详情:     vibe_get_delivered [旧名已并入 vibe_delivered(传 id 即详情); 仅详情级调用记回访]
   库存清理 1:   vibe_pool_purge (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
   供给动作 1:   vibe_pair_exclude (声明「这个词, 但不要在那个 sub」—— (词 x sub) 排除格;
                 服务端只执行不决策; 证据见 todo.supply.stats.pairs 的 hint)
@@ -1993,6 +1993,21 @@ def vibe_get_delivered(
     delivered_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    """【已合并 2026-10-19】改用 vibe_delivered(delivered_id=...) 或 vibe_delivered(lead_id=...)。
+
+    传 id 就是单条详情（那两个 id 都认，delivered_id 优先）；不传 id 就是列表。
+    回访率埋点没变：只有详情级调用记回访，翻页不记。
+    """
+    return _moved("vibe_get_delivered", "vibe_delivered",
+                  {"lead_id": lead_id, "delivered_id": delivered_id})
+
+
+
+def _delivered_detail(
+    lead_id: int,
+    delivered_id: int,
+    headers: Mapping[str, str],
+) -> dict:
     """单条已交付线索详情 (回访率埋点: 仅详情级调用记回访, 防翻页虚高)。
 
     2026-09-2x (干净 agent 实测 B4): 参数名历史遗留叫 lead_id, 内部却按**交付行 id**
@@ -2021,6 +2036,8 @@ def vibe_get_delivered(
 
 @mcp.tool()
 def vibe_delivered(
+    lead_id: int = 0,
+    delivered_id: int = 0,
     limit: int = 50,
     offset: int = 0,
     subscription_id: int = 0,
@@ -2043,6 +2060,12 @@ def vibe_delivered(
       `vibe_export_leads` → `data.leads` —— 它们带 `include_body` 时单条可达
       40k 字, **不**再复制一份键 (否则响应体直接翻倍); 键名写在各工具 docstring 里。
     """
+
+    # 2026-10-19: 单条详情（原 vibe_get_delivered）并入 —— 传 id 就查单条，不传就是列表。
+    #   两个 id 都认：delivered_id（交付行 id，推荐）优先，lead_id（候选 id）自动映射。
+    if int(delivered_id or lead_id or 0):
+        return _delivered_detail(lead_id, delivered_id, headers)
+
     key = _require_auth_read(headers)
     from vibedollar_v2.pipeline.metrics import list_delivered
     # order (2026-09-22): new = 新→旧 (默认, 与历史行为一致) / old = 旧→新。
@@ -3940,9 +3963,13 @@ def _lead_quality(conn, sub_id: int) -> dict:
 
 
 @mcp.tool()
-def vibe_submit_score(
-    scores: list[dict],
+def vibe_score(
+    scores: "list[dict] | None" = None,
     override: bool = False,
+    discuss: bool = False,
+    limit: int = 10,
+    respond_id: int = 0,
+    response: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
     """v3.1 评分回传 (用户定稿): 对候选评分, relevant 才计费进交付。
@@ -4038,6 +4065,16 @@ def vibe_submit_score(
       errors 里的条目**没有**落库, 其余条目**已**落库。部分成功是**逐条**粒度;
       唯一"整单失败"是超上限 (code=batch_too_large, partial=false)。
     """
+
+    # 2026-10-19: 双向评分交互（原 vibe_score_discuss）并入。
+    #   传 discuss=True / respond_id / response 任一 -> 走分歧查看/回应（免费）；
+    #   否则走评分回传（relevant 才计费，逻辑原样没动）。
+    if discuss or int(respond_id or 0) or (response or "").strip():
+        return _score_discuss_impl(limit, respond_id, response, headers)
+    if not scores:
+        return _err("提交评分需要 scores",
+                    "pass scores=[{id, relevant, ...}], or discuss=True to view disputes")
+
     key = _require_auth_pipeline(headers)
     # 2026-09-2x (§11.8-5 owner 选 (b)): **批量上限** —— 在开库/写库**之前**整单
     # 拒绝, 所以不存在"部分落库"这种中间态。注意限流已在上面计过 1 个 pipeline
@@ -4381,11 +4418,41 @@ def vibe_submit_score(
 
 
 @mcp.tool()
+def vibe_submit_score(
+    scores: list[dict],
+    override: bool = False,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_score(scores=[...], override=...)。
+
+    计费口径没变：relevant 才计费进交付；override=True 可覆盖已提交的评分。
+    """
+    return _moved("vibe_submit_score", "vibe_score",
+                  {"scores": scores, "override": override})
+
+
+@mcp.tool()
 def vibe_score_discuss(
     limit: int = 10,
     respond_id: int = 0,
     response: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """【已合并 2026-10-19】改用 vibe_score(discuss=True) 或 vibe_score(respond_id=...)。
+
+    无 respond_id: 看开放分歧列表；传 respond_id + response: 回应某条分歧。
+    """
+    return _moved("vibe_score_discuss", "vibe_score",
+                  {"discuss": True, "limit": limit,
+                   "respond_id": respond_id, "response": response})
+
+
+
+def _score_discuss_impl(
+    limit: int,
+    respond_id: int,
+    response: str,
+    headers: Mapping[str, str],
 ) -> dict:
     """v3.1 双向评分交互: 查看/回应你与系统的评分分歧 (标准对齐, 免费)。
 
