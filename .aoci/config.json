@@ -20,20 +20,13 @@
     "social-pipeline",
     "site",
     "publish",
-    "data",
     "_tmp_cred_clean",
-    "docs",
-    "prompts",
-    "skills",
     "case_sources",
     "reports",
-    "backup",
-    "tools",
-    "libs",
     "mailproxy",
     "payment",
     "creem_payment",
-    "deploy"
+    "_tools"
   ],
   "exclude_root_dirs": [
     "backup",
@@ -148,6 +141,72 @@
         "created_by": "aoci-init",
         "order": 106,
         "enabled": true
+      },
+      {
+        "rule_id": "vibedollar-top-pipeline-exclude",
+        "action": "exclude",
+        "pattern": "pipeline/**",
+        "pattern_kind": "glob",
+        "reason": "上一代 pipeline 实现，被 vibedollar_v2 取代",
+        "source": "user",
+        "order": 200,
+        "enabled": true,
+        "created_by": "host-model"
+      },
+      {
+        "rule_id": "vibedollar-top-tests-exclude",
+        "action": "exclude",
+        "pattern": "tests/**",
+        "pattern_kind": "glob",
+        "reason": "测试文件不写认知条目",
+        "source": "user",
+        "order": 201,
+        "enabled": true,
+        "created_by": "host-model"
+      },
+      {
+        "rule_id": "vibedollar-top-docs-exclude",
+        "action": "exclude",
+        "pattern": "docs/**",
+        "pattern_kind": "glob",
+        "reason": "文档不入索引",
+        "source": "user",
+        "order": 202,
+        "enabled": true,
+        "created_by": "host-model"
+      },
+      {
+        "rule_id": "vibedollar-top-data-exclude",
+        "action": "exclude",
+        "pattern": "data/**",
+        "pattern_kind": "glob",
+        "reason": "数据与快照",
+        "source": "user",
+        "order": 203,
+        "enabled": true,
+        "created_by": "host-model"
+      },
+      {
+        "rule_id": "vibedollar-top-prompts-exclude",
+        "action": "exclude",
+        "pattern": "prompts/**",
+        "pattern_kind": "glob",
+        "reason": "提示词模板",
+        "source": "user",
+        "order": 204,
+        "enabled": true,
+        "created_by": "host-model"
+      },
+      {
+        "rule_id": "vibedollar-top-skills-exclude",
+        "action": "exclude",
+        "pattern": "skills/**",
+        "pattern_kind": "glob",
+        "reason": "技能包",
+        "source": "user",
+        "order": 205,
+        "enabled": true,
+        "created_by": "host-model"
       }
     ]
   },
