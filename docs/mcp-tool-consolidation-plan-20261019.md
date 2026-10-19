@@ -198,6 +198,16 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 >
 > `vibe_community(kind="commenters"|"profile"|"safety")` 保留在内容探索域，共 3 个工具。
 
+**`vibe_sub_top_posts` 与 `vibe_sub_corpus` 不是重复，别再混**（2026-10-19 澄清）：
+
+| | `vibe_sub_top_posts` | `vibe_sub_corpus` |
+|---|---|---|
+| 排序 | score / comments / new（服务端排） | **只按时间**（`new`/`old`，明确没有 top） |
+| 翻页 | `offset` + `limit` | `cursor` = `created_utc:post_id` 开区间 |
+| 用途 | 看这个 sub **最好的**帖（榜） | **全量扫**这个 sub 的语料 |
+| 语义 | 服务端负责排序 | **零语义**：不筛选、不抽词、不打分，排序归 agent |
+| 典型场景 | "这个社区值不值得投入""按热度选题" | "扫完全部标题，agent 自己提炼关键词" |
+
 **合计修正**：4+3+4+1+3+1+1+3 = **20 业务** + 1 内部 = **21**
 
 ### 养号（1）
@@ -487,16 +497,19 @@ vibe_keyword_edit(action="add" | "remove", items=[...])
 
 **原则**：控制体积用**条数**，不用"砍字段"。字段要么全给，要么不给——不让调用方猜。
 
-### 7.5.3 `vibe_post_body` 删除后的唯一兜底
+### 7.5.3 `vibe_post_body` 删除后**没有替代，也不需要**（2026-10-19 owner 纠正）
 
-只有 `post_id`、不知道它在哪个 sub 时，用：
+**不接受 `vibe_sub_corpus(post_id=)` 这种重载。**
 
-```
-vibe_sub_corpus(post_id="abc123")   # 单条直取，同样返回全字段、同样计费
-```
+理由：`vibe_sub_corpus` 的设计是「按时间确定性翻页、服务端零语义」，
+参数是 `sub` + `cursor`；单取一个 `post_id` 既不需要 sub，也和"零语义翻页"直接冲突。
 
-**注意**：这是同一工具的重载形态，不是新工具。若 owner 认为"只有 post_id"这个场景
-根本不该存在（agent 都是从榜/语料里拿 id），那连这个重载都可以不做。
+而"只有 post_id、没有正文"这个场景**在新设计下不存在**：
+agent 的 post_id 只可能来自 `vibe_sub_top_posts` / `vibe_sub_corpus`，
+而这两个工具现在**默认就返回完整帖（含正文）** —— 拿到 id 的同时已经拿到正文了。
+
+**结论**：`vibe_post_body` 直接删除，不留替代。真要按 id 找，属于"翻回去看那一页"，
+用原来的 cursor 重取，不需要专门工具。
 
 ### 7.5.4 对外承诺：`pricing.html` **一个字都不用改**
 
@@ -551,8 +564,9 @@ vibe_sub_corpus(post_id="abc123")   # 单条直取，同样返回全字段、同
 | 3 | `vibe_opt_log` 停用影响 | **不能停**。skill 包的 `SKILL.md:131` / `scripts/kw_mine.md` / `kw_opt.md` 都在用它记账 → 并入 `vibe_keyword_edit(action="log_opt")` |
 | 4 | `vibe_subs` 两种语义是否拆开 | **不拆、也不用 `detail=` 参数**。列表返回时**直接带上全部命中统计字段**（线索统计 + 健康 + sub 命中） |
 
-### 仍然开放的两点（不阻塞 P0）
+### 仍然开放的一点（不阻塞 P0）
 
-- `vibe_sub_corpus(post_id=)` 这个"只有 id 时单取"的重载要不要做 —— 取决于你认为该场景是否存在
+- ~~`vibe_sub_corpus(post_id=)` 单条重载~~ → **不做**。该场景在新设计下不存在
+  （agent 从 top_posts/corpus 拿 id 时已同时拿到正文），且与 corpus 的"零语义翻页"设计冲突
 - 部署时点：一次性切换会让所有旧名调用方当场失败，需选低峰并提前通知
 
