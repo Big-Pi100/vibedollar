@@ -1,4 +1,4 @@
-# MCP 工具面精简方案（58 → 23）
+# MCP 工具面精简方案（58 → 20）
 
 > 状态：**设计稿，未改任何代码**。基线：`vibedollar_v2/mcp_server.py`（8,478 行，58 个 `@mcp.tool`）。
 > 目标：让 agent 能一次选对工具，让用户看得懂我们提供什么。
@@ -138,7 +138,7 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 
 ---
 
-## 三、目标设计：23 个
+## 三、目标设计：20 个
 
 **统一原则**：
 1. `subscription_id` **全部可选** —— 只有一个订阅时自动使用，多个才要求指定
@@ -187,28 +187,42 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 
 | 工具 | 说明 |
 |---|---|
-| `vibe_sub_top_posts` | 某社区热帖榜，**默认返回全字段（含正文）** |
-| `vibe_sub_corpus` | 逐贴扫某 sub 语料，**默认返回全字段（含正文）** |
+| **`vibe_sub_posts`** | **一个工具查任何顺序**：`order="score"\|"comments"\|"new"\|"old"` × `window_days` × `limit` + `cursor` 翻页。**默认返回完整帖（含正文）** |
+| `vibe_community` | `kind="commenters"\|"profile"\|"safety"`（关注"人"和"安全数据"，不是帖） |
 
-> **删除 `vibe_post_body`**（2026-10-19 owner 定调）：它存在的唯一理由是"上面两个工具
-> 默认不带正文，补读要按 id 直取"。既然拉取时就已经带了正文，这个补读工具就没有场景了。
+> **`vibe_sub_top_posts` + `vibe_sub_corpus` 合并为 `vibe_sub_posts`**（2026-10-19 owner 定调）
 >
-> **不再用 `include_body` 参数区分**：能一次给全就给全，不让调用方猜"要不要正文"。
-> 需要控制体积用 `limit`（条数），不用"砍字段"。
+> 两者的差别只有**排序**和**时间窗口**，本来就是同一件事：
 >
-> `vibe_community(kind="commenters"|"profile"|"safety")` 保留在内容探索域，共 3 个工具。
-
-**`vibe_sub_top_posts` 与 `vibe_sub_corpus` 不是重复，别再混**（2026-10-19 澄清）：
-
-| | `vibe_sub_top_posts` | `vibe_sub_corpus` |
-|---|---|---|
-| 排序 | score / comments / new（服务端排） | **只按时间**（`new`/`old`，明确没有 top） |
-| 翻页 | `offset` + `limit` | `cursor` = `created_utc:post_id` 开区间 |
-| 用途 | 看这个 sub **最好的**帖（榜） | **全量扫**这个 sub 的语料 |
-| 语义 | 服务端负责排序 | **零语义**：不筛选、不抽词、不打分，排序归 agent |
-| 典型场景 | "这个社区值不值得投入""按热度选题" | "扫完全部标题，agent 自己提炼关键词" |
-
-**合计修正**：4+3+4+1+3+1+1+3 = **20 业务** + 1 内部 = **21**
+> | 原工具 | 等价调用 |
+> |---|---|
+> | `vibe_sub_top_posts(sub, sort="score", window_days=90, limit=20)` | `vibe_sub_posts(order="score", window_days=90, limit=20)` |
+> | `vibe_sub_top_posts(sub, sort="new")` | `vibe_sub_posts(order="new")` |
+> | `vibe_sub_corpus(sub, order="new", limit=200)` | `vibe_sub_posts(order="new", limit=200)` |
+> | `vibe_sub_corpus(sub, order="old")` | `vibe_sub_posts(order="old")` |
+>
+> **参数（4 个，就够查任何东西）**
+>
+> ```
+> vibe_sub_posts(
+>     sub,                      # 哪个社区
+>     order="score",            # score | comments | new | old
+>     window_days=90,           # 时间窗口；0 = 不限时间（扫全库）
+>     limit=20,                 # 返回条数
+>     cursor="",                # 翻页：原样传回上一页的 next_cursor
+>     refresh=False,            # 可选：先按需刷新这批的赞数（仅 score/comments 有意义）
+> )
+> ```
+>
+> **为什么保留 `cursor`**：全量扫一个 sub 可能几千帖（实测 alphaandbetausers 3,417 帖），
+> `limit=200` 要翻 18 页，不可能一次返回。`cursor` 对调用方是黑盒——
+> `order=score/comments` 时内部是偏移量，`order=new/old` 时内部是 `(created_utc, post_id)`
+> 时间游标（后者在数据变化时不会漏/重），**调用方只管把它原样传回来**。
+>
+> **语义边界没有变**：`order=new/old` 仍然是"服务端零语义的时间翻页，排序归 agent"；
+> `order=score/comments` 是服务端排序（原来 top_posts 就是这个行为）。合并不引入新的隐藏语义。
+>
+> **`include_body` 参数删除**：默认就带正文（**完整帖 = 线索 = 计费**，见 §7.5）。
 
 ### 养号（1）
 
@@ -236,7 +250,7 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 |---|---|
 | `vibe_doctor` | 吸收 `vibe_perf` / `vibe_supply_status` / `vibe_pool_purge`（**不含 `vibe_sub_health`** —— 它属于订阅域，并入 `vibe_subs`） |
 
-**合计 4+3+4+2+4+1+1+3 = 22 业务 + 1 内部 = 23。**
+**合计 4+3+4+1+2+1+1+3 = 19 业务 + 1 内部 = 20。**
 
 ---
 
@@ -268,6 +282,8 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 | `vibe_pair_exclude` | `vibe_keyword_edit(action="exclude_pair")` |
 | `vibe_sd_update` | `vibe_subscribe(update_sd=)` |
 | `vibe_sub_list_update` | `vibe_subscribe(update_sublist=)` |
+| `vibe_sub_top_posts` | `vibe_sub_posts(order="score", window_days=90, limit=)` |
+| `vibe_sub_corpus` | `vibe_sub_posts(order="new", window_days=0, limit=, cursor=)` |
 | `vibe_top_commenters` | `vibe_community(kind="commenters", sub=)` |
 | `vibe_commenter_profile` | `vibe_community(kind="profile", author=)` |
 | `vibe_sub_safety` | `vibe_community(kind="safety", sub=)` |
@@ -288,7 +304,7 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 | `vibe_pool_purge` | `vibe_doctor(what="purge")` |
 | `vibe_opt_log` | `vibe_keyword_edit(action="log_opt", outcome=, reason=, n_new_kw=)` —— **保留能力**：skill 包的 kw_mine / kw_opt 工作流依赖它记账 |
 | `vibe_post_body` | **删除**（正文已在拉取结果里；只有 post_id 想单取的场景由 `vibe_sub_corpus(post_id=)` 兜底，见 §7.5） |
-| 其余（`vibe_leads` / `vibe_delivered` / `vibe_keywords` / `vibe_sub_top_posts` / `vibe_sub_corpus` / `vibe_register` / `vibe_balance` / `vibe_set_notify` / `vibe_subscribe` / `vibe_recover_lead` / `vibe_app_bootstrap` / `vibe_bundle` / `vibe_delivery`） | 保留原名 |
+| 其余（`vibe_leads` / `vibe_delivered` / `vibe_keywords` / `vibe_register` / `vibe_balance` / `vibe_set_notify` / `vibe_subscribe` / `vibe_recover_lead` / `vibe_app_bootstrap` / `vibe_bundle` / `vibe_delivery`） | 保留原名 |
 
 ---
 
@@ -559,7 +575,7 @@ agent 的 post_id 只可能来自 `vibe_sub_top_posts` / `vibe_sub_corpus`，
 
 | # | 原问题 | 决策 |
 |--:|---|---|
-| 1 | 21 个粒度够不够 | **可以，就按这个** |
+| 1 | 粒度够不够 | **20 个（合并 top_posts + corpus 后）** |
 | 2 | 保留期 4 周是否合适 | **不保留**。旧接口只要返回**正确的报错**即可（见 §五） |
 | 3 | `vibe_opt_log` 停用影响 | **不能停**。skill 包的 `SKILL.md:131` / `scripts/kw_mine.md` / `kw_opt.md` 都在用它记账 → 并入 `vibe_keyword_edit(action="log_opt")` |
 | 4 | `vibe_subs` 两种语义是否拆开 | **不拆、也不用 `detail=` 参数**。列表返回时**直接带上全部命中统计字段**（线索统计 + 健康 + sub 命中） |
