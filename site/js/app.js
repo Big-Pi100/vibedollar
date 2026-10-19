@@ -1257,7 +1257,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
         // bal 可能是 {ok, balance} 信封 (bootstrap 路), 也可能是余额本体 (回落路) —— 两种都认
         if (bal && bal.ok) state.balance = bal.balance || bal;
         if (r && r.ok) {
-          state.subs = (r.data && r.data.subscriptions) || [];
+          // 2026-10-19: 养号功能下线 —— 前端直接过滤掉 track_type='warmup' 的订阅，
+          //   用户看不到入口（后端那些订阅也已全部 cancelled）。保留代码以便日后恢复。
+          state.subs = ((r.data && r.data.subscriptions) || []).filter(function (x) { return x.track_type !== 'warmup'; });
           state.loadError = false;
         } else {
           state.loadError = true;
@@ -1339,7 +1341,9 @@ var SESSION_KEY_PREFIXES = ['vibedollar_wbc2_', 'vibedollar_pend_', 'vibedollar_
     try {
       var r = await call('vibe_list_subs', {});
       if (r && r.ok) {
-        state.subs = (r.data && r.data.subscriptions) || [];
+        // 2026-10-19: 养号功能下线 —— 前端直接过滤掉 track_type='warmup' 的订阅，
+          //   用户看不到入口（后端那些订阅也已全部 cancelled）。保留代码以便日后恢复。
+          state.subs = ((r.data && r.data.subscriptions) || []).filter(function (x) { return x.track_type !== 'warmup'; });
         state.loadError = false;
         // 2026-09-06 队列 (Q5): list_subs 库存 → 每订阅 stats 缓存 (开订阅零拉取)
         state.subs.forEach(function (x) {
