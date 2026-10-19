@@ -1,6 +1,6 @@
-# MCP 工具面精简方案（58 → 19，含下线养号）
+# MCP 工具面精简方案（58 → 20，含下线养号）
 
-> 状态：**§4.6 养号下线已完整执行（七步，见 4.6.6）**；§三 的「58 → 19 工具合并」**尚未开始**，仍是设计稿。基线：`vibedollar_v2/mcp_server.py`（8,478 行，58 个 `@mcp.tool`）。
+> 状态：**§4.6 养号下线已完整执行（七步，见 4.6.6）**；§三 的「58 → 20 工具合并」**进行中**（账户域已完成）。基线：`vibedollar_v2/mcp_server.py`（8,478 行，58 个 `@mcp.tool`）。
 > 目标：让 agent 能一次选对工具，让用户看得懂我们提供什么。
 
 ---
@@ -141,7 +141,7 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 
 ---
 
-## 三、目标设计：19 个
+## 三、目标设计：20 个
 
 **统一原则**：
 1. `subscription_id` **全部可选** —— 只有一个订阅时自动使用，多个才要求指定
@@ -157,13 +157,33 @@ agent 每步都要记住这个 id，多轮对话里一旦丢失就得重查。
 | `vibe_balance` | 余额 + 配额 + `set_currency=` / `lang=` 顺带改配置 |
 | `vibe_set_notify` | 通知开关（保持独立，因为它和余额语义无关） |
 
-### 订阅（3）
+### 订阅（4）
 
 | 工具 | 说明 |
 |---|---|
 | `vibe_subscribe` | `action="create"`（默认）/ `"cancel"`；`update_sd=`（供需四段）/ `update_sublist=`（sub 清单） |
-| `vibe_subs` | **一次返回全部**：订阅列表 + 每条订阅的线索统计（new/sent/delivered/rejected）+ 健康 + sub 命中统计。**不用 `detail=` 参数** |
+| `vibe_subs` | **一次返回**：订阅列表 + 每条订阅的线索统计（new/sent/delivered/rejected）+ **逐 sub 命中统计**。`subscription_id` 可选 |
 | `vibe_catalog` | `query=` 检索候选 sub（合并 catalog + search） |
+| **`vibe_sub_health`** | 订阅诊断。**保留独立**（见下） |
+
+> **为什么 `vibe_sub_health` 不并入 `vibe_subs`**（2026-10-19 实测后定的）
+>
+> 它们回答的是**两个不同的问题**，不是"同一件事的两种粒度"：
+>
+> | | `vibe_subs` | `vibe_sub_health` |
+> |---|---|---|
+> | 问题 | 我有哪些订阅、各自产出多少 | **这个订阅为什么产出不够** |
+> | 字段 | 列表 + stats(new/sent/delivered/rejected) + 逐 sub 命中 | quota / line / pooled_today / stock / gap / gap_reason / setup / collecting_ok / last_opt / delivered_month / delivered_total / config_missing / missing / next_steps（**14 个独有字段**） |
+> | 查询 | 1 次聚合 | **12 条**（配额、日线、缺口、配置完备度、采集状态、优化事件、交付累计…） |
+> | 频率 | 高（进 app 首屏） | 低（判断"要不要扩词"时） |
+>
+> **并入列表的代价**：N 个订阅 × 12 查询。10 个订阅 = 120 次，20 个 = 240 次 —— 首屏会明显变慢。
+>
+> **用 `subscription_id` 切换模式也不行**：那实际上就是"传 id 变详情"的模式开关，
+> 只是把 `detail=` 换了个名字，且返回结构完全不同（列表 vs 单一诊断），调用方更难判断拿到什么。
+>
+> **符合 owner 原则**：他要的是"能一次给全就给全"（读数据给全字段），
+> 不是"把所有查询塞进一个入口"。`vibe_sub_health` 是**诊断动作**，不是"读同一份数据的另一个字段集"。
 
 ### 线索（4）
 
@@ -283,7 +303,7 @@ vibe_keyword_edit(
 |---|---|
 | `vibe_doctor` | 吸收 `vibe_perf` / `vibe_supply_status` / `vibe_pool_purge`（**不含 `vibe_sub_health`** —— 它属于订阅域，并入 `vibe_subs`） |
 
-**合计 4+3+4+1+2+1+3 = 18 业务 + 1 内部 = 19。**
+**合计 4+4+4+1+2+1+3 = 19 业务 + 1 内部 = 20。**
 
 ---
 
