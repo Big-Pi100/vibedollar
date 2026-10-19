@@ -1337,6 +1337,59 @@ HEAT_TOP_K = 100          # 每个 sub 只看榜前 K 名（"会被谁看到"的
 HEAT_RECENT_DAYS = 14     # 帖龄 <= 这些天算"还在动"，允许多刷几次
 
 
+def heat_candidates_aging(limit: int = 500, age_lo_h: int = 48, age_hi_h: int = 72,
+                          max_attempt: int = 2) -> list:
+    """按**帖龄**挑待回刷的帖：刚过 48h、且从未成功读过。**不限 sub、不看 score。**
+
+    ## 为什么不能拿 score 当筛选门槛（2026-10-19 owner 纠正，这是个逻辑循环）
+
+    `post_store.score` 是**首次入库快照**（upsert_posts 用 INSERT OR IGNORE，
+    全仓没有一处 UPDATE）。用快照分数去筛"值得回刷的帖"等于：
+    一条快照 1 赞、真实 500 赞的爆款**永远进不了候选**，而那恰恰最该被修正。
+    所以本口径**完全不看 score**。
+
+    ## 与 heat_candidates 的分工
+
+    · heat_candidates        —— 榜上口径（每 sub 前 K 名，90 天窗），保"会被看到"的帖准
+    · heat_candidates_aging  —— 帖龄口径（48–72h，全库），保"刚定型"的帖准
+    两者时间窗基本不重叠，应共享同一轮的 BATCH 预算。
+
+    ## 口径
+
+    · 帖龄 [age_lo_h, age_hi_h]（默认 48–72h）：刚过定型线、还没被刷过
+    · `heat_ok_at = 0`：从未**成功**读到（读不到的只推 heat_refreshed_at，不写它）
+    · `heat_refresh_n < max_attempt`：兜底，防"档案里查不到"的帖被无限重选
+    · 排序 `created_utc ASC`：越快过 48h 的越优先
+
+    ## 规模（2026-10-19 全库实测）
+
+    48–72h 窗口约 **38,206 条/天 = 1,592 条/小时**。
+    要追上需 BATCH=500 + 间隔 900s（2,000/h）。
+    """
+    try:
+        lim = max(1, min(int(limit or 500), 2000))
+    except (TypeError, ValueError):
+        lim = 500
+    now = int(time.time())
+    lo = now - max(1, int(age_hi_h)) * 3600
+    hi = now - max(1, int(age_lo_h)) * 3600
+    c = _conn()
+    try:
+        ph = "%s" if is_pg() else "?"
+        rows = c.execute(
+            "SELECT post_id FROM post_store "
+            "WHERE created_utc >= " + ph + " AND created_utc < " + ph + " "
+            "  AND COALESCE(heat_ok_at, 0) = 0 "
+            "  AND COALESCE(heat_refresh_n, 0) < " + ph + " "
+            "ORDER BY created_utc ASC LIMIT " + ph,
+            (lo, hi, max(1, int(max_attempt)), lim)).fetchall()
+        return [str(r[0]) for r in rows if r and r[0]]
+    except Exception:  # noqa: BLE001 — 读不到就当没有待刷, 不阻塞别的腿
+        return []
+    finally:
+        c.close()
+
+
 def heat_candidates(limit: int = 100, window_days: int = 90,
                     max_refresh: int = 4, min_gap: int = 1800,
                     subs: list[str] | None = None, top_k: int = HEAT_TOP_K,

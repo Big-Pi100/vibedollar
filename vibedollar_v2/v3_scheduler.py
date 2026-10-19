@@ -84,7 +84,9 @@ FRESH_KW_INTERVAL = 60
 RELEASE_INTERVAL = 600
 # 2026-10-18 (方案 B): 帖子热度刷新节拍 — 30min 一轮, 单轮 100 条 (2 次请求)。
 # 与取货腿共享 ArcticShift 配额, 所以撞过 429 时本腿自动跳过 (heat_refresh 内部判)。
-HEAT_REFRESH_INTERVAL = 1800
+# 2026-10-19: 1800 -> 900。aging 队列(全库 48-72h)实测 38,206 条/天 = 1,592/h，
+#   BATCH=500 x 4 轮/h = 2,000/h 才追得上。仍只占 15min 窗口的 ~1%。
+HEAT_REFRESH_INTERVAL = 900
 
 # 2026-10-18 晚 (owner: "修复要全量 sub 覆盖"): 全量评论轮转腿。
 #   背景: tick 评论腿 + 评论锚点名单只有 ~284 个 sub(订阅面)。实测 7 天内

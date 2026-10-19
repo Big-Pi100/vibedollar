@@ -48,7 +48,7 @@ import time
 # 2026-10-19 提批: chunk 已到 300 (单请求 2.08s 全返), 而 BATCH=100 让单次请求只装 100 条
 # —— 捞取能力吃不满、产能被卡在 100x2=200 条/小时, 覆盖不了 48h 全量回刷的需求(~710/h)。
 # 400 = 2 个请求(300+100) + DB 写 400 行, 实测约 14s/轮; 30min 一轮 -> 800 条/小时。
-BATCH = 400
+BATCH = 500
 WINDOW_DAYS = 90          # 池 = 榜的默认窗口（不是 14 天：榜首往往是老帖）
 TOP_K = 100               # 每个 sub 只看前 K 名
 RECENT_DAYS = 14          # 帖龄 <= 这些天算"还在动"
@@ -99,12 +99,23 @@ def tick_once(limit: int = BATCH, window_days: int = WINDOW_DAYS,
 
     from vibedollar_v2.pipeline import post_store as ps
     subs = active_subs()
-    if not subs:
-        return {"skipped": "no_active_subs", "candidates": 0, "updated": 0}
-    ids = ps.heat_candidates(limit=limit, window_days=window_days,
-                             max_refresh=max_refresh, min_gap=min_gap,
-                             subs=subs, top_k=top_k,
-                             recent_days=recent_days, old_cap=old_cap)
+
+    # ── ① aging 队列优先（2026-10-19 owner 口径: 所有 sub + 48h 窗口）──────
+    # 全库、**不看 score** —— score 是首次快照，拿它筛候选是循环论证
+    # （快照 1 赞、真实 500 赞的爆款会被永久排除，而那最该修）。
+    aging = ps.heat_candidates_aging(limit=limit)
+    ids = list(aging)
+
+    # ── ② 剩余预算给榜上队列（active sub 的榜头，保"会被看到"的准确度）────
+    rest = int(limit) - len(ids)
+    if rest > 0 and subs:
+        ids += ps.heat_candidates(limit=rest, window_days=window_days,
+                                  max_refresh=max_refresh, min_gap=min_gap,
+                                  subs=subs, top_k=top_k,
+                                  recent_days=recent_days, old_cap=old_cap)
+    # 两个队列时间窗基本不重叠，但去重一次（aging 的帖也可能在榜上）
+    seen = set()
+    ids = [x for x in ids if not (x in seen or seen.add(x))]
     if not ids:
         return {"candidates": 0, "fetched": 0, "missing": 0, "updated": 0,
                 "removed": 0, "scope_subs": len(subs), "t": round(time.time() - t0, 1)}
@@ -133,7 +144,8 @@ def tick_once(limit: int = BATCH, window_days: int = WINDOW_DAYS,
         rows.append((pid, v.get("score"), v.get("comments_count")) if v
                     else (pid, None, None))
     st = ps.apply_heat_refresh(rows)
-    return {"candidates": len(ids), "fetched": fetched, "missing": len(ids) - fetched,
+    return {"candidates": len(ids), "aging": len(aging),
+            "fetched": fetched, "missing": len(ids) - fetched,
             "ok": st.get("ok", 0), "updated": st.get("updated", 0),
             "removed": sum(1 for v in got.values() if v.get("removed")),
             "scope_subs": len(subs), "t": round(time.time() - t0, 1)}
