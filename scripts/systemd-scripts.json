@@ -140,7 +140,7 @@
   {
    "live": "/opt/vibedollar/publish/vibedollar-skill/SKILL.md",
    "repo": "publish/vibedollar-skill/SKILL.md",
-   "md5": "f993e7010e8e928098ae5477c291b6ad",
+   "md5": "d125710c4732e527326a9b9952d5acef",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -148,7 +148,7 @@
   {
    "live": "/opt/vibedollar/publish/vibedollar-skill/SKILL.zh-CN.md",
    "repo": "publish/vibedollar-skill/SKILL.zh-CN.md",
-   "md5": "892f24032efadd9d4731e3d3e66f1152",
+   "md5": "a89553055c0d3df4a90cd1dde746b44f",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -652,6 +652,7 @@
    "scripts/check_app_read_contract.py",
    "scripts/check_asset_versions.py",
    "scripts/check_deploy_refs.py",
+   "scripts/check_skill_doc_calls.py",
    "scripts/check_sub_desc_alignment.py",
    "scripts/check_sub_key_case.py",
    "scripts/check_systemd_scripts.py",
