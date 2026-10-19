@@ -500,7 +500,7 @@ vibe_account_ramp     （养号体检，一并下线）
 | `lead_pool` 养号帖 | 92,017 | **删**（不删会持续占存储，且 `track_type='warmup'` 在领取端已无意义） |
 | `warmup_draft` | 4 | 删 |
 | `warmup_log` | 1 | 删 |
-| `product_subs` 养号订阅 | **35** | ⚠️ **不能静默删** —— 这是真实用户的订阅记录，需先通知 |
+| `product_subs` 养号订阅 | **35** | **可直接删**（见下）—— 已核实无外部客户 |
 
 **④ 文案**
 
@@ -508,19 +508,30 @@ vibe_account_ramp     （养号体检，一并下线）
 - `publish/vibedollar-skill/SKILL.zh-CN.md`（工作流里的养号步骤）
 - `publish/vibedollar-skill/references/` 下的养号说明
 
+**订阅归属核实（2026-10-19）**
+
+| account_kind | 数量 | 说明 |
+|---|--:|---|
+| `test` | 19 | 显式测试邮箱 |
+| `internal` | 12 | 营销/内部账号 |
+| `customer` | 4 | **实际是自己人**，不是外部客户：`690861018@qq.com`（巡检报告收件邮箱）/ `baixu1986@qq.com` / `jueling100@126.com` / `duanshuyong0@qq.com` |
+
+`account_kind` 的判定规则是"除 internal/test 外一律算 customer"，所以这 4 个只是
+**没被自动识别成测试账号**。**没有陌生客户在用养号** → 不需要用户通知与宽限期。
+
 ### 4.6.4 执行顺序（不可颠倒）
 
 ```
 ① 停掉养号取货入口（product_match 的 warmup 分支）—— 不再产生新数据
 ② 摘掉 7 个 MCP 工具（旧名直接报 tool_removed，指向 vibe_community / vibe_sub_catalog）
-③ 通知 35 个养号订阅用户（说明功能下线 + 替代路径）
-④ 清理 92,017 条 lead_pool 养号行（分批，先 COUNT 再 DELETE）
+③ 删 35 条养号订阅（全是内部/自己人账号，无外部客户 —— 见上表核实）
+④ 清理 92,017 条 lead_pool 养号行（**分批**，先 COUNT 再 DELETE ... LIMIT）
 ⑤ 删代码文件 + 巡检项 + 文案
 ⑥ 更新 AOCI 条目（warmup 相关 4 条）
 ```
 
-**为什么①②要在通知之前**：先停止产生新数据、先摘掉入口，避免用户在这期间继续用；
-通知和通知后的宽限期是给用户"把已有草稿/记录导出"的时间（`warmup_draft` 只有 4 条，`warmup_log` 1 条，导完再删）。
+**注意 ③④ 的顺序**：先删订阅（切断"这条订阅还要养号"的语义），再清 `lead_pool` 里的
+92,017 行 —— 反过来的话，清理期间订阅还在、会有新行不断写入，永远清不完。
 
 ### 4.6.5 替代路径（下线后用户该用什么）
 
