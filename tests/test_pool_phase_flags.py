@@ -16,8 +16,10 @@
              (Windows 上 bash 可能不可用 → 记为 SKIP; 业务机上必须真跑到)
 运行: python tests/test_pool_phase_flags.py
 """
+import atexit
 import os
 import re as _re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -176,6 +178,7 @@ check("R4 档位/计数落盘 (重启不清零)",
 _i = SRC.index("FETCH_RATE_STEPS=")
 _fn2 = SRC[_i:SRC.index(chr(10) + "# ── 阶段1 的", _i)]
 _tmpd = tempfile.mkdtemp(dir=_ROOT, prefix="_tmp_rate_")
+atexit.register(shutil.rmtree, _tmpd, ignore_errors=True)  # 2026-10-19: 兜住失败路径
 _trace = (
     "#!/bin/bash" + chr(10)
     # 覆盖值写在脚本里 (Windows→WSL 的环境变量传导不可靠, 与 budget() 同一个坑)
@@ -388,6 +391,9 @@ def _c6_case(budget, slice_s, stale0, fake_body, pre_stamp=False, bands=None):
     """真跑 c6_enumerate() (stub 掉 psql/$PY/log)。文件名用**相对名** + cwd=临时目录:
     Windows 绝对路径进 bash 会被反斜杠转义(与 R5 同一个坑), 相对名两边才看得到同一个文件。"""
     d = tempfile.mkdtemp(dir=_ROOT, prefix="_tmp_c6_")
+    # 2026-10-19: 本函数原来**没有**任何清理 → 每次调用在仓库根留一个目录
+    # (实测 _tmp_c6_* 攒了 46 个)。atexit 兜底。
+    atexit.register(shutil.rmtree, d, ignore_errors=True)
     with open(os.path.join(d, "stale.txt"), "w", encoding="utf-8", newline=chr(10)) as fh:
         fh.write(str(stale0))
     with open(os.path.join(d, "fakepy"), "w", encoding="utf-8", newline=chr(10)) as fh:

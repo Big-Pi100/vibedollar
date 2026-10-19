@@ -85,3 +85,14 @@ payment/.test_token
 # WorkBuddy 上架：构建产物与 AI 原图不入库（构建脚本 + 成品头像入库）
 publish/workbuddy-dist/
 publish/assets/Flat_vector_*.png
+
+# 测试临时目录（2026-10-19 清理）
+# 来源: tests/test_c6_locked_band.py / test_pool_phase_flags.py 用
+#   tempfile.mkdtemp(dir=_ROOT, prefix=...) 在仓库根建目录, 失败路径会跳过清理 ——
+#   实测攒了 100 个、222 个文件。已改用 atexit 兜底, 这里再加一层遮罩,
+#   让进程被 kill 时的残留也不会污染 git status。
+# 注意: 不用 `_tmp_*/` 通配 —— `_tmp_cred_clean/` 是手工运维脚本, 要保留可见。
+_tmp_c6_*/
+_tmp_c6f_*/
+_tmp_c6g_*/
+_tmp_rate_*/

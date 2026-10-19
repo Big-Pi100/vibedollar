@@ -15,6 +15,7 @@
   C. 阈值/连续遍 (边界)  循环时长从日志量 → W = max(下限, (N-1)×循环); 纯函数边界 + 逆测。
   D. 两处口径一致 (漂移) 看守 C6_STALE_PRED 与 ops_check.C6_STALE_PRED 字面量必须逐字相同。
 """
+import atexit
 import os
 import re
 import shutil
@@ -109,6 +110,10 @@ def _run(body, *, budget=600, slice_s=60, bands=("b1",), stale="0", catalog="100
          log="", timeout_s=120):
     """真跑 c6_enumerate() —— stub 掉 psql_t/$PY/log/sleep。文件名**相对名** + cwd=临时目录."""
     d = tempfile.mkdtemp(dir=_ROOT, prefix="_tmp_c6g_")
+    # 2026-10-19: 测试失败路径会跳过下面的 rmtree → 仓库根攒垃圾
+    # (实测攒了 100 个 _tmp_* 目录)。atexit 兜住所有正常退出路径,
+    # 进程被 kill 的情况由 .gitignore 的 `_tmp_*/` 遮挡。
+    atexit.register(shutil.rmtree, d, ignore_errors=True)
     _mk(d, "fakepy", "#!/bin/bash\n" + body)
     _mk(d, "bands.txt", "\n".join(bands))
     _mk(d, "stale.txt", stale)
@@ -226,6 +231,10 @@ _SNIP = ("echo \"CYCLE=$(c6_cycle_min)\"\n"
 
 def _bash_fn(snippet, files=None, env_lines=()):
     d = tempfile.mkdtemp(dir=_ROOT, prefix="_tmp_c6f_")
+    # 2026-10-19: 测试失败路径会跳过下面的 rmtree → 仓库根攒垃圾
+    # (实测攒了 100 个 _tmp_* 目录)。atexit 兜住所有正常退出路径,
+    # 进程被 kill 的情况由 .gitignore 的 `_tmp_*/` 遮挡。
+    atexit.register(shutil.rmtree, d, ignore_errors=True)
     for k, v in (files or {}).items():
         _mk(d, k, v)
     script = "\n".join(["#!/bin/bash", 'LOG="cyc.log"', _PRED_LINE,
