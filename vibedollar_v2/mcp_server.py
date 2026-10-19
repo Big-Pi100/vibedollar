@@ -2,7 +2,7 @@
 """vibedollar v2 MCP 服务器 (v2.2 订阅模式, 2026-08-17; V3 后台管线 2026-08-19;
 2026-09-05 P3: 服务端零 LLM 纯数据服务 — 工具 51 个)。
 
-工具面 (61 个 — 按职责分组，2026-10-19 精简中):
+工具面 (63 个 — 按职责分组，2026-10-19 精简中):
   账户/计费 8:  vibe_register / vibe_verify / vibe_recover_key / vibe_recover_verify /
                   vibe_balance / vibe_set_notify / (cancel 走支付平台) [vibe_mark_leads 已并入 vibe_leads(mark=)]
   订阅-线索:    vibe_subscribe / vibe_unsubscribe [旧名，已并入 subscribe(action=cancel)] / vibe_leads(领取+回收+导出+标记 四合一) /
@@ -18,7 +18,7 @@
   健康/优化 3:  vibe_sub_health (承诺缺口纯查询) / vibe_opt_log [旧名，已并入 vibe_keyword_edit(action=log_opt)] /
                   vibe_kw_history [旧名，已并入 vibe_keywords(history=True)]
   来源统计 1:   vibe_subs (subreddit 命中 — 与 vibe_list_subs 区分)
-  供给接口 2:   vibe_supply_status (语料供给状态快照 — agent 判据③输入)
+  供给接口 2:   vibe_supply_status [旧名→vibe_doctor(what=supply)] (语料供给状态快照 — agent 判据③输入)
                   ~~vibe_search_probe~~ **2026-09-11 下线** (见下方 RETIRED 说明:
                   统一拉取面 + PG 内部搜索, 不再保留同步拉取入口)
   sub 清单 2:   vibe_sub_list_update (维护订阅 sub 清单 — v2.2 sub 锚点 2026-09-09) /
@@ -46,15 +46,20 @@
                   **vibe_warmup_logged** (已发清单 = 监控名单: 存活/赞数/有人回 + 复查次数) /
 **vibe_warmup_status** (养号订阅的暂停/恢复: 归一化成订阅后要能"开-关-回来")
   交付详情:     vibe_get_delivered [旧名已并入 vibe_delivered(传 id 即详情); 仅详情级调用记回访]
-  库存清理 1:   vibe_pool_purge (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
+  库存清理 1:   vibe_pool_purge [旧名→vibe_doctor(what=purge)] (清理未领取库存 status='new' — 供给侧"清库存", 先 dry_run)
   供给动作 1:   vibe_pair_exclude (声明「这个词, 但不要在那个 sub」—— (词 x sub) 排除格;
                 服务端只执行不决策; 证据见 todo.supply.stats.pairs 的 hint)
   语料面 1:     vibe_sub_corpus [旧名→vibe_sub_posts(order=new)] (逐贴全量扫描某 sub 的**本地语料** — "高精度人群 sub → 全量扫贴
                 → agent 自己提炼 kw" 的入口; 服务端零语义: 只确定性翻页, 不筛选/不排序/不抽词;
                 2026-09-21 owner: 「机械抽词不应该存在, 要不就是 agent 去做」)
-  触达助手 6:   vibe_sub_safety [旧名→vibe_community(kind=safety)] (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
+  触达 1:       **vibe_outreach** (what=advice|profile|log; log 的 action=sent|declare|confirm
+                —— 可信度递进: declare 声明 / sent 自我确认 / confirm 服务端查证)
+  内部诊断 1:   **vibe_doctor** (what=perf|supply|purge —— 我们自己的运维口径, 用户通常用不到;
+                业务上的"为什么产出不够"用 vibe_sub_health)
+                 [旧名 vibe_perf / vibe_supply_status / vibe_pool_purge 已合并]
+  [以下为旧名] 触达助手 6:   vibe_sub_safety [旧名→vibe_community(kind=safety)] (sub 安全抽样 — **评论移除率为主参考** + 发帖删帖率参考 +
                   AutoMod 单列标"不确定"; 抽样率是参考权重, **不是安全保证**) /
-                  vibe_outreach_advice (这条线索能不能回 + ≤18 词价值优先草稿; 四层判定) /
+                  vibe_outreach_advice [旧名→vibe_outreach(what=advice)] (这条线索能不能回 + ≤18 词价值优先草稿; 四层判定) /
                   **vibe_outreach_declare** (声明已发: 复制草稿即调它 → 进"待确认", 零网络;
                   2026-09-23 owner: 声明 ≠ 已发出, 只有监控腿确认到评论才算) /
                   **vibe_outreach_confirm_link** (贴回复链接 → 按 comment_id 查证后登记触达;
@@ -6209,6 +6214,15 @@ def vibe_supply_status(
     subscription_id: int,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    '''【已合并 2026-10-19】改用 vibe_doctor(...)。语料供给快照。'''
+    return _moved("vibe_supply_status", "vibe_doctor", {"what": "supply", "subscription_id": subscription_id})
+
+
+
+def _doctor_supply_impl(
+    subscription_id: int,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """语料供给状态快照 (2026-09-07 领域层 agent — 纯查询零 LLM)。
 
     agent 判据③输入: 区分"词窄 (需扩词) / 语料边界窄 (池内 sub 增量到自然速率,
@@ -6381,7 +6395,69 @@ _SUB_LIST_MAX = 100  # 单订阅清单上限 (防超大清单)
 
 
 @mcp.tool()
+def vibe_outreach(
+    what: str = "advice",
+    action: str = "sent",
+    delivered_id: int = 0,
+    lead_id: int = 0,
+    permalink: str = "",
+    draft: str = "",
+    include_body: bool = True,
+    include_prompt: bool = True,
+    reddit_username: str = "",
+    reddit_karma: int = -1,
+    reddit_account_age_days: int = -1,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """触达助手（2026-10-19 合并 vibe_outreach_advice / _sent / _declare / _confirm_link / _profile）。
+
+    what="advice"（默认）: 这条线索能不能回 + 草稿（delivered_id 或 lead_id 二选一）
+    what="profile":        填/更新你的 Reddit 账号信息（用户名 + karma + 账号年龄）
+    what="log":            记录发送状态，action 区分三种：
+        action="sent"（默认）: 「我已发送」即时确认
+        action="declare":      声明已发（零网络请求，进"待确认"，**不算已发出**）
+        action="confirm":      贴回复链接确认触达（服务端按 comment_id 查证后登记为已发出）
+
+    三种 log 的区别是**可信度递进**：declare 只是声明、sent 是自我确认、confirm 是服务端查证。
+    """
+    _w = (what or "advice").strip().lower()
+    if _w == "advice":
+        return _outreach_advice_impl(delivered_id=delivered_id, draft=draft,
+                                     include_body=include_body,
+                                     include_prompt=include_prompt,
+                                     lead_id=lead_id, headers=headers)
+    if _w == "profile":
+        return _outreach_profile_impl(reddit_username=reddit_username,
+                                      reddit_karma=reddit_karma,
+                                      reddit_account_age_days=reddit_account_age_days,
+                                      headers=headers)
+    if _w == "log":
+        _a = (action or "sent").strip().lower()
+        if _a == "sent":
+            return _outreach_sent_impl(delivered_id=delivered_id, lead_id=lead_id, headers=headers)
+        if _a == "declare":
+            return _outreach_declare_impl(delivered_id=delivered_id, lead_id=lead_id, headers=headers)
+        if _a == "confirm":
+            return _outreach_confirm_impl(delivered_id=delivered_id, permalink=permalink, headers=headers)
+        return _err("what='log' 时 action 只支持 sent / declare / confirm，收到 %r" % action,
+                    'pass action="sent" (self), "declare" (pending) or "confirm" (with permalink)')
+    return _err("what 只支持 advice / profile / log，收到 %r" % what,
+                'pass what="advice" (default), "profile" or "log"')
+
+
+
+@mcp.tool()
 def vibe_outreach_sent(
+    delivered_id: int = 0,
+    lead_id: int = 0,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    '''【已合并 2026-10-19】改用 vibe_outreach(...)。「我已发送」自我确认。'''
+    return _moved("vibe_outreach_sent", "vibe_outreach", {"what": "log", "action": "sent", "delivered_id": delivered_id, "lead_id": lead_id})
+
+
+
+def _outreach_sent_impl(
     delivered_id: int = 0,
     lead_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
@@ -6431,6 +6507,16 @@ def vibe_outreach_declare(
     lead_id: int = 0,
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    '''【已合并 2026-10-19】改用 vibe_outreach(...)。声明已发（进待确认，不算已发出）。'''
+    return _moved("vibe_outreach_declare", "vibe_outreach", {"what": "log", "action": "declare", "delivered_id": delivered_id, "lead_id": lead_id})
+
+
+
+def _outreach_declare_impl(
+    delivered_id: int = 0,
+    lead_id: int = 0,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """**声明已发** (零网络请求, 立即返回) —— 进了"待确认", 但**不算已发出**。
 
     owner 2026-09-23: "点击复制草稿就默认用户声明已发, 然后进入确认流程"。
@@ -6467,6 +6553,16 @@ def vibe_outreach_confirm_link(
     permalink: str = "",
     headers: Mapping[str, str] = CurrentHeaders(),
 ) -> dict:
+    '''【已合并 2026-10-19】改用 vibe_outreach(...)。贴链接，服务端查证后登记为已发出。'''
+    return _moved("vibe_outreach_confirm_link", "vibe_outreach", {"what": "log", "action": "confirm", "delivered_id": delivered_id, "permalink": permalink})
+
+
+
+def _outreach_confirm_impl(
+    delivered_id: int = 0,
+    permalink: str = "",
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
     """**贴回复链接确认触达** (2026-09-23 owner): 服务端按 comment_id 查证后登记为「已发出」。
 
     为什么必须要有这个入口: 如果 Reddit 把你的回复删了 (AutoMod 秒删 / 作者自删), 公开档案里
@@ -6497,6 +6593,17 @@ def vibe_outreach_confirm_link(
 
 @mcp.tool()
 def vibe_outreach_profile(
+    reddit_username: str = "",
+    reddit_karma: int = -1,
+    reddit_account_age_days: int = -1,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    '''【已合并 2026-10-19】改用 vibe_outreach(...)。你的 Reddit 账号信息。'''
+    return _moved("vibe_outreach_profile", "vibe_outreach", {"what": "profile", "reddit_username": reddit_username, "reddit_karma": reddit_karma, "reddit_account_age_days": reddit_account_age_days})
+
+
+
+def _outreach_profile_impl(
     reddit_username: str = "",
     reddit_karma: int = -1,
     reddit_account_age_days: int = -1,
@@ -6593,6 +6700,19 @@ def vibe_outreach_profile(
 
 @mcp.tool()
 def vibe_outreach_advice(
+    delivered_id: int = 0,
+    draft: str = "",
+    include_body: bool = True,
+    include_prompt: bool = True,
+    lead_id: int = 0,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    '''【已合并 2026-10-19】改用 vibe_outreach(...)。能不能回 + 草稿。'''
+    return _moved("vibe_outreach_advice", "vibe_outreach", {"what": "advice", "delivered_id": delivered_id, "draft": draft, "include_body": include_body, "include_prompt": include_prompt, "lead_id": lead_id})
+
+
+
+def _outreach_advice_impl(
     delivered_id: int = 0,
     draft: str = "",
     include_body: bool = True,
@@ -7285,6 +7405,19 @@ def vibe_warmup_threads(
 
 @mcp.tool()
 def vibe_pool_purge(
+    subscription_id: int,
+    kw: str = "",
+    sub: str = "",
+    out_of_scope: bool = False,
+    dry_run: bool = True,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    '''【已合并 2026-10-19】改用 vibe_doctor(...)。清库存（默认 dry_run）。'''
+    return _moved("vibe_pool_purge", "vibe_doctor", {"what": "purge", "subscription_id": subscription_id, "kw": kw, "sub": sub, "out_of_scope": out_of_scope, "dry_run": dry_run})
+
+
+
+def _doctor_purge_impl(
     subscription_id: int,
     kw: str = "",
     sub: str = "",
@@ -8280,7 +8413,50 @@ def vibe_app_bootstrap(headers: Mapping[str, str] = CurrentHeaders()) -> dict:
 
 
 @mcp.tool()
-def vibe_perf(minutes: int = 60) -> dict:
+def vibe_doctor(
+    what: str = "perf",
+    minutes: int = 60,
+    subscription_id: int = 0,
+    kw: str = "",
+    sub: str = "",
+    out_of_scope: bool = False,
+    dry_run: bool = True,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    """内部诊断（2026-10-19 合并 vibe_perf / vibe_supply_status / vibe_pool_purge）。
+
+    what="perf"（默认）: 服务性能打点 —— 近 N 分钟各工具/各渠道的 p50/p95/错误数
+    what="supply":       语料供给状态快照（需 subscription_id）
+    what="purge":        清理未领取库存（status='new'）—— **默认 dry_run=True 只看不动**
+
+    ⚠️ 这是**我们自己的运维口径**，用户通常用不到；
+    要判断"我的订阅为什么产出不够"用 `vibe_sub_health`（业务诊断，不是这个）。
+    """
+    _w = (what or "perf").strip().lower()
+    if _w == "perf":
+        return _doctor_perf_impl(minutes=minutes, headers=headers)
+    if _w == "supply":
+        return _doctor_supply_impl(subscription_id, headers=headers)
+    if _w == "purge":
+        return _doctor_purge_impl(subscription_id, kw=kw, sub=sub,
+                                  out_of_scope=out_of_scope, dry_run=dry_run,
+                                  headers=headers)
+    return _err("what 只支持 perf / supply / purge，收到 %r" % what,
+                'pass what="perf" (default), "supply" or "purge"')
+
+
+
+@mcp.tool()
+def vibe_perf(
+    minutes: int = 60,
+    headers: Mapping[str, str] = CurrentHeaders(),
+) -> dict:
+    '''【已合并 2026-10-19】改用 vibe_doctor(...)。服务性能打点。'''
+    return _moved("vibe_perf", "vibe_doctor", {"what": "perf", "minutes": minutes})
+
+
+
+def _doctor_perf_impl(minutes: int = 60) -> dict:
     """**服务性能打点** (§3.43): 近 N 分钟各工具/各**渠道**的 p50/p95/错误数 + 准入隔离配置。
 
     渠道 (channel) 是 2026-09-25 加的: 'web' = app 工作台, 'agent' = MCP 客户端。两者混算时
