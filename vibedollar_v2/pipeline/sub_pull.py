@@ -515,6 +515,34 @@ def _save_comment_state(sub: str, last_max_utc: int, now_ts: int | None = None) 
         c.close()
 
 
+def _comment_last_pull_map(subs: list[str]) -> dict[str, str]:
+    """{sub: comment_pull_state.last_pull_at}（空串 = 从未拉过）。
+
+    2026-10-19 修复: `refresh_stale_comments` 原来调 `_comment_last_fetch`
+    （按 comment_store.MAX(fetched_at) 聚合）—— 那个函数在 2026-10-18 晚改成
+    `_comment_state` 时被我删掉，却漏了这个调用点，导致该腿 11 小时里静默失败 8 次
+    （`name '_comment_last_fetch' is not defined`）。
+
+    现在统一读 `comment_pull_state.last_pull_at`（我们的拉取时刻，与"陈旧"判据同义），
+    不再扫 comment_store 的 1900 万行。
+    """
+    out = {s: "" for s in subs}
+    if not subs:
+        return out
+    c = _conn()
+    try:
+        marks = ",".join("?" * len(subs))
+        for r in c.execute(
+                f"SELECT lower(sub), last_pull_at FROM comment_pull_state "
+                f"WHERE lower(sub) IN ({marks})", tuple(subs)).fetchall():
+            out[str(r[0]).strip().lower()] = str(r[1] or "")
+    except Exception:  # noqa: BLE001 — 读不到当"从未拉过"(会重拉, 不会漏)
+        pass
+    finally:
+        c.close()
+    return out
+
+
 def comment_after_and_skip(last_pull_at: str, last_max_utc: int, now_ts: int, *,
                            min_interval_s: int = COMMENT_MIN_INTERVAL_S,
                            bootstrap_s: int = COMMENT_FETCH_OVERLAP_S
@@ -749,7 +777,7 @@ def refresh_stale_comments(max_subs: int = REFRESH_COMMENTS_MAX_SUBS,
     from vibedollar_v2.pipeline.providers import arctic_shift_provider as _asp
     all_subs = sorted({str(s).strip().lower()
                        for s in (subs if subs is not None else comment_anchor_subs()) if s})
-    last = _comment_last_fetch(all_subs)
+    last = _comment_last_pull_map(all_subs)
     cutoff = time.strftime(
         "%Y-%m-%d %H:%M:%S",
         time.localtime(time.time() - max(1, int(stale_days)) * 86400))

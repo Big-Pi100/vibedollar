@@ -991,6 +991,34 @@ def scheduler_loop():
             time.sleep(60)
 
     threading.Thread(target=_heartbeat_tick, daemon=True, name="heartbeat").start()
+
+    # 2026-10-19: 全量评论轮转独立线程 —— 与主循环解耦 (理由见 1.8 那段)。
+    #   provider 层的 _ARCTIC_LOCK 仍是串行的, 所以本线程与帖腿只是**请求级**交替,
+    #   不会把整个主循环卡住。每一步都自带异常兜底, 失败不影响其余腿。
+    def _comment_sweep_worker():
+        while True:
+            try:
+                from vibedollar_v2.pipeline import sub_pull as _sp3
+                if _sp3.COMMENT_SWEEP_ENABLED:
+                    _cs = _sp3.comment_sweep_tick(COMMENT_SWEEP_PER_RUN)
+                    if _cs.get("skipped"):
+                        run_log.log("comment_sweep", True,
+                                    f"skipped={_cs['skipped']} seeded={_cs.get('seeded', 0)}")
+                    else:
+                        run_log.log("comment_sweep", True,
+                                    f"picked={_cs.get('picked', 0)} "
+                                    f"swept={_cs.get('swept', 0)} new={_cs.get('new', 0)} "
+                                    f"errs={_cs.get('errs', 0)} seeded={_cs.get('seeded', 0)} "
+                                    f"rl={_cs.get('rl_hit', 0)} t={_cs.get('t')}s")
+            except Exception as _cse:  # noqa: BLE001 — 轮转失败绝不影响主循环
+                try:
+                    run_log.log("comment_sweep", False, "worker", str(_cse)[:200])
+                except Exception:  # noqa: BLE001
+                    pass
+            time.sleep(COMMENT_SWEEP_INTERVAL)
+
+    threading.Thread(target=_comment_sweep_worker, daemon=True,
+                     name="comment-sweep").start()
     last_pipeline = 0
     last_reserve = 0  # 2026-09-03: 双轨储备名单巡检 8h
     # R34: 持久化断点 (读上次 daily) — 原 time.time() 重启即顺延 24h →
@@ -1001,8 +1029,7 @@ def scheduler_loop():
     last_fresh_kw = 0
     last_fresh_post = 0     # 2026-09-24: 新帖即时匹配 (新鲜层) 的上次检测时刻
     last_release = 0.0   # 未判定超时释放 (2026-09-19 §b1)
-    last_heat = 0.0
-    last_comment_sweep = 0.0   # 全量评论轮转 (2026-10-18 晚)      # 帖子热度刷新 (2026-10-18 方案 B)
+    last_heat = 0.0             # 帖子热度刷新 (2026-10-18 方案 B)
     pipe_interval = PIPELINE_INTERVAL_BASE
     while True:
         # 1. sub 拉取 (60s) — 汇总 + 每 sub 明细
@@ -1119,30 +1146,10 @@ def scheduler_loop():
             except Exception as _hre:  # noqa: BLE001 — 刷新失败不影响主循环
                 run_log.log("heat_refresh", False, "tick_once", str(_hre)[:200])
             last_heat = now
-        # 1.8 全量评论轮转 (5min, 2026-10-18 晚 — owner: "修复要全量 sub 覆盖")
-        #   与 1.7 的 tick 评论腿是两条**不同作用域**的腿:
-        #     - tick 评论腿: ~284 active, 30 分钟~1 小时 (订阅面新鲜度)
-        #     - 本腿: 全量(我们已有帖的 sub, ~4.2 万), 按 last_pull_at 最久优先轮转,
-        #       一轮约 5.8 天 (语料面覆盖率 1.3% -> 100%)
-        #   两者共用 comment_pull_state 的内容时间水位, 靠 last_pull_at 排序自然错开。
-        #   撞 429 / 近 10 分钟限流 -> 本轮让路。
-        if now - last_comment_sweep >= COMMENT_SWEEP_INTERVAL:
-            try:
-                from vibedollar_v2.pipeline import sub_pull as _sp2
-                if _sp2.COMMENT_SWEEP_ENABLED:
-                    _cs = _sp2.comment_sweep_tick(COMMENT_SWEEP_PER_RUN)
-                    if _cs.get("skipped"):
-                        run_log.log("comment_sweep", True,
-                                    f"skipped={_cs['skipped']} seeded={_cs.get('seeded', 0)}")
-                    else:
-                        run_log.log("comment_sweep", True,
-                                    f"picked={_cs.get('picked', 0)} "
-                                    f"swept={_cs.get('swept', 0)} new={_cs.get('new', 0)} "
-                                    f"errs={_cs.get('errs', 0)} seeded={_cs.get('seeded', 0)} "
-                                    f"rl={_cs.get('rl_hit', 0)} t={_cs.get('t')}s")
-            except Exception as _cse:  # noqa: BLE001 — 轮转失败不影响主循环
-                run_log.log("comment_sweep", False, "comment_sweep_tick", str(_cse)[:200])
-            last_comment_sweep = now
+        # 1.8 全量评论轮转 —— **已挪到独立守护线程** (见 _comment_sweep_worker)。
+        #   原因 (2026-10-19 实测): 同步跑在主循环里时, 一轮 25 个 sub 要 50~139s,
+        #   把主循环从 31 轮/小时 (≈116s) 拖到 18 轮/小时 (≈200s) —— 帖腿的拉取节奏
+        #   被连带打慢 42%。轮转是"语料面保鲜", 不该和"订阅面新鲜度"抢同一个循环。
         # 2. 词搜 (30min) — 2026-09-09 (C-2) 退役:
         # 词搜腿 (run_word_searches — word_queue 取词 → 锚点 sub 内搜 → 入库)
         # 已停用。internal 模式 (库内再捞) 实测 new=0 空转 (语料全量已入库);

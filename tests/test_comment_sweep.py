@@ -163,9 +163,40 @@ def test_tick_rate_limited_backs_off():
        "T8 limit=0 → skipped=disabled (整腿可关)")
 
 
+def test_stale_refresh_uses_new_state():
+    """回归 (2026-10-19): `refresh_stale_comments` 曾引用已删除的 `_comment_last_fetch`。
+
+    2026-10-18 晚把水位函数换成 `_comment_state` 时漏了这个调用点, 导致该腿
+    11 小时里静默失败 8 次 (`name '_comment_last_fetch' is not defined`)。
+    `dry_run=True` 走的就是"取水位 → 判陈旧"这条路径, 能直接抓住 NameError。
+    """
+    _mkdb()
+    SP.comment_sweep_seed(force=True)
+    orig = SP.comment_anchor_subs
+    SP.comment_anchor_subs = lambda: ["saas", "other", "third"]
+    try:
+        r = SP.refresh_stale_comments(max_subs=5, dry_run=True)
+        ck(r["anchors"] == 3, "S4 stale 刷新能跑到取水位这一步 (不抛 NameError)",
+           r.get("anchors"))
+        ck(r["picked"] == 3, "S5 从未拉过的 3 个都判为陈旧", r.get("picked"))
+    finally:
+        SP.comment_anchor_subs = orig
+
+
+def test_no_dangling_watermark_helper():
+    """静态护栏: 源码里不许再出现 `_comment_last_fetch(` 的**调用**（定义已删）。"""
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "vibedollar_v2", "pipeline", "sub_pull.py"),
+               encoding="utf-8").read()
+    calls = [ln for ln in src.splitlines()
+             if "_comment_last_fetch(" in ln and not ln.lstrip().startswith("#")]
+    ck(not calls, "S6 sub_pull.py 里没有 _comment_last_fetch( 的残留调用", calls[:3])
+
+
 if __name__ == "__main__":
     for fn in (test_seed_builds_roster, test_seed_skips_empty, test_pick_order,
-               test_tick_advances_state, test_tick_rate_limited_backs_off):
+               test_tick_advances_state, test_tick_rate_limited_backs_off,
+               test_stale_refresh_uses_new_state, test_no_dangling_watermark_helper):
         print("==", fn.__name__)
         fn()
     print("\n" + ("ALL OK" if not FAILS else "FAILED %d: %s" % (len(FAILS), FAILS)))
