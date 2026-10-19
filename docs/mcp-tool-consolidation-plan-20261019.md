@@ -344,6 +344,103 @@ vibe_keyword_edit(
 
 ---
 
+## 四·五、参数落点核对（2026-10-19 全量核对，**实施前必看**）
+
+> 方法：提取 58 个工具的**完整签名**（含默认值），逐个对照合并后的落点。
+> 结论：**按工具名合并是不够的** —— 有 7 个参数会静默丢失，其中 1 个是核心能力。
+
+### 4.5.1 差点丢掉的参数（必须保留）
+
+| 参数 | 原工具 | 作用 | 丢了的后果 |
+|---|---|---|---|
+| **`peek`** | `vibe_leads` | **不计费的只读通道** | 用户无法"先看一眼池子里有什么"而不付费；与"拉取即计费"直接冲突，是最严重的一个 |
+| `source` | `vibe_leads` | 线索来源标记（agent / 其他） | 无法区分渠道，统计失真 |
+| `subscription_id` | `vibe_set_lang` | 语言可**按订阅**设 | 只能全局设语言，多订阅用户语言串味 |
+| `sort` | `vibe_sub_search` | 目录排序（默认 `subscribers`） | 目录检索无法按订阅数排 |
+| `order` | `vibe_delivered` | 已交付列表排序 | 列表固定顺序 |
+| `override` | `vibe_submit_score` | 覆盖已提交的评分 | 评错了改不了 |
+| `respond_id` / `response` | `vibe_score_discuss` | 回应评分分歧 | 只能看分歧、不能回应 |
+| `kw_type` / `force` / `purge_pool` | keyword 组 | 见 §三 | 见 §三 |
+| `enable_competitor_kw` / `track_type` | `vibe_subscribe` | 订阅行为开关 | 订阅无法配置 |
+| `body_max_chars` / `max_body_chars` / `refresh_max` | top_posts / corpus | 正文截断、按需刷新上限 | 无法控制单条正文长度 |
+| `min_n` / `min_avg` / `include_bots` | `top_commenters` | 评论者筛选阈值 | 头部评论者名单质量失控 |
+
+### 4.5.2 参数爆炸的合并组（**建议不合**）
+
+| 合并 | 原参数总数 | 合并后签名参数数 | 问题 |
+|---|--:|--:|---|
+| 养号 6 → 1 | 15 个不同参数 | **≥15** | `what=` 七个分支各自一套参数（`recheck` / `sub+post_id+title+body+draft` / `sub+post_id+draft+comment_id+permalink` / `enabled` / `sub+days+limit` / `sub+limit+order+refresh+force` / `subscription_id`），压成一个签名后 10+ 个参数大部分时候用不到 |
+| 外联 5 → 1 | 9 个 | **≥9** | `delivered_id`/`lead_id`/`permalink`/`reddit_username`/`reddit_karma`/`reddit_account_age_days`/`draft`/`include_body`/`include_prompt` |
+| 线索 4 → 1 | 10 个 | **≥10** | `subscription_id`/`limit`/`offset`/`source`/`peek`/`status`/`include_body`/`format`/`mark`/`outcome` |
+
+**建议**：合并的收益是"少一个工具名"，代价是"一个签名承载 N 套语义"。
+当参数集**互不重叠**且**每组 ≥4 个**时，合并后 agent 更容易选错参数——这时**保持拆分更好**。
+
+具体建议：
+- **养号拆回 2 个**：`vibe_warmup`（读：subs/logged/threads，参数少）+ `vibe_warmup_act`（写：prompt/log/status）
+- **外联保持 1 个**（参数虽多但语义连贯：都是"对某条交付做动作"）
+- **线索保持 1 个**（`peek`/`mark`/`status`/`format` 都是对"我的线索"的不同视角，可以接受）
+
+### 4.5.3 合并后各工具的完整签名（实施直接用）
+
+```
+# 账户（4）
+vibe_register(email, mode="send"|"verify", code="")
+vibe_account(action="recover_send"|"recover_verify", email, code="")
+vibe_balance(lang="", set_currency="", subscription_id=0)   # lang 可按订阅设
+vibe_set_notify(enabled)
+
+# 订阅（3）
+vibe_subscribe(product="", action="create"|"cancel", subscription_id=0,
+                enable_competitor_kw=True, track_type="outreach",
+                update_sd={supply_side,demand_side,core_friction,demand_pain},
+                update_sublist=[...], sublist_mode="replace", note="")
+vibe_subs(subscription_id=0)   # 一次返回：列表+线索统计+健康+sub 命中
+vibe_catalog(query="", offset=0, limit=25, sort="subscribers")
+
+# 线索（4）
+vibe_leads(subscription_id=0, status="new"|"rejected", limit=20, offset=0,
+            source="agent", peek=False, include_body=True, format=""|"export",
+            mark=[{lead_id, outcome}])
+vibe_delivered(lead_id=0, delivered_id=0, subscription_id=0,
+                limit=50, offset=0, order="new")
+vibe_score(scores=[...], override=False, discuss=False, limit=10,
+            respond_id=0, response="")
+vibe_recover_lead(lead_ids=[...])
+
+# 词表（2）
+vibe_keywords(subscription_id=0, status="all", history=False, limit=30)
+vibe_keyword_edit(action, items=[...], source="user"|"auto", note="")
+
+# 内容探索（2）
+vibe_sub_posts(sub, order="score"|"comments"|"new"|"old", window_days=90,
+                limit=20, cursor="", body_max_chars=4000, refresh=False, refresh_max=50)
+vibe_community(kind="commenters"|"profile"|"safety", sub="", author="",
+                focus_sub="", limit=20, min_n=3, min_avg=0.0, sort="total",
+                include_bots=False)
+
+# 养号（1 或 2，见 §4.5.2 建议）
+vibe_warmup(what, sub="", post_id="", title="", body="", draft="",
+             comment_id="", permalink="", enabled=None, days=30, limit=50,
+             order="new", refresh=True, force=False, recheck=False, subscription_id=0)
+
+# 外联（1）
+vibe_outreach(what="advice"|"profile"|"log", action="sent"|"declare"|"confirm",
+               delivered_id=0, lead_id=0, permalink="", draft="",
+               include_body=True, include_prompt=True,
+               reddit_username="", reddit_karma=-1, reddit_account_age_days=-1)
+
+# 聚合（3）
+vibe_app_bootstrap()
+vibe_bundle(calls=[...])
+vibe_delivery(subscription_id=0, format="json", limit=200, include_body=True,
+               fields="", since="", before_id=0)
+
+# 内部（1）
+vibe_doctor(what="perf"|"supply"|"purge", minutes=60, subscription_id=0,
+             kw="", sub="", out_of_scope=False, dry_run=True)
+```
+
 ## 五、兼容策略：**旧名不保留，直接报错**（2026-10-19 owner 定调）
 
 > owner 原话：「不需要保留，只要访问旧接口有正确返回报错就行了。」
