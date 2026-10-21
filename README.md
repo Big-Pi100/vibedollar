@@ -28,7 +28,7 @@ vibedollar 基于你的产品描述，**持续抓取** Reddit 上的潜在客户
 | **MCP 服务**（mcp.vibedollar.net） | AI Agent 直接调用 | FastMCP，订阅制：**线索在首次领取时计费**（评分免费） | 🟢 已上线 |
 | **SKILL**（vibedollar-skill/） | 任何 AI Agent | 免费（含工具接入说明） | 🟢 已就绪 |
 
-**核心商业模式：按领取量付费** —— 后台候选积累不收钱；用 `vibe_leads` 领取时按条目计费（Free 1,000/月 · Starter $19 含 5,000 · Pro $79 含 30,000；超出按 $5/$3.50 每千条从钱包扣）。评分（`vibe_submit_score`）、重复查看、导出**不产生费用**。
+**核心商业模式：按领取量付费** —— 后台候选积累不收钱；用 `vibe_leads` 领取时按条目计费（Free 1,000/月 · Starter $19 含 5,000 · Pro $79 含 30,000；超出按 $5/$3.50 每千条从钱包扣）。评分（`vibe_score`）、重复查看、导出**不产生费用**。
 
 ---
 
@@ -38,15 +38,13 @@ vibedollar 基于你的产品描述，**持续抓取** Reddit 上的潜在客户
 
 | 工具 | 能干什么 | 成本 |
 |:-----|:---------|:-----|
-| `vibe_register` / `vibe_verify` | 两步注册获取 API key | 免费 |
+| `vibe_register` | 两步注册（`mode=send` 发码 / `verify` 换 key），key 同时邮件送达 | 免费 |
 | `vibe_balance` | 查余额 / tier / `claim_quota` 领取额度 | 免费 |
-| `vibe_subscribe` | 订阅产品（输入描述，后台持续抓取候选） | 免费 |
+| `vibe_subscribe` | 订阅产品与续费管理（`action=create/cancel`，另有 `update_sd` / `update_sublist`） | 免费 |
 | `vibe_leads` | 领取候选线索（含作者/正文/系统参考分 + `billing` 记账块） | **按领取条目计费** |
-| `vibe_submit_score` | 评分回传：`relevant` 进交付，`irrelevant` 回灌优化 | **免费**（不影响计费） |
-| `vibe_score` | 评分回传（relevant 才计费）+ 分歧查看/回应（`discuss=true`） | 评分免费 |
-| `vibe_subscribe` | 订阅管理（`action=create/cancel`，另有 `update_sd` / `update_sublist`） | 免费 |
-| `vibe_delivered` | 已交付线索（传 `delivered_id` 或 `lead_id` 看单条详情） | 免费 |
 | `vibe_leads`（`mark=`） | 标记线索结果（valid / contacted） | 免费 |
+| `vibe_score` | 评分回传（`relevant` 进交付，`irrelevant` 回灌优化）+ 分歧查看/回应（`discuss=true`） | 免费 |
+| `vibe_delivered` | 已交付线索（传 `delivered_id` 或 `lead_id` 看单条详情） | 免费 |
 
 > 详细能力说明、示例、工作流见 **[docs/mcp-service-guide.md](docs/mcp-service-guide.md)**。
 
