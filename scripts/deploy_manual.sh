@@ -79,6 +79,13 @@ deploy_skill() {
      echo "  已更新: $(grep -cE "^\| .vibe_[a-z_]+. \|" SKILL.md) 个工具行"'
 }
 
+# ⚠️ 部署可执行脚本必须 `install -m 755`（不是 cp）：
+#   2026-09-17 部署 pg_backup.sh 时丢了可执行位 → cron 直接执行在内核层被拒（rc=126），
+#   两天零日志，而运维侧只"拉最新一份"把旧文件原样抄进新日期目录，看起来照常。
+#   任何退出路径都要落 log + 写 STATUS —— 静默失败比失败更贵。
+#   （原记在 AOCI 的 ops/pg_backup.sh 条目 S 字段；该文件归入 scripts/ops/ 后不再单独立条目，
+#     认知迁到这里，见 2026-10-21 提交。）
+
 sync_manifest() {
   say "同步脚本清单（systemd-scripts.json）"
   # ⚠️ 2026-10-21 教训：清单只在本地 --update 刷新、**没部署到业务机**，
