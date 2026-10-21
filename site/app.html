@@ -39,7 +39,7 @@
       <p class="sub u-font-size-4a5222" id="pgTag">Describe your product, meet the people already looking for it.</p>
       <p class="u-font-size-2eba35">
         Paste your API key to open the workbench. No key yet?
-        <a href="/account.html">Register free</a> — it takes about a minute.
+        <a href="/account.html">Register free</a>. It takes about a minute.
       </p>
     </div>
     <div class="side-card u-display-none" id="sideMain">
@@ -48,7 +48,7 @@
       <div class="side-subnav" id="subList"></div>
       <!-- 健康仪表入口 (2026-09-08 F1: 承诺交付管理) -->
       <!-- 2026-09-25 (owner): 健康页退场 (它的"承诺交付"口径已并进交付表; 用量在「账号」视图)。 -->
-      <button class="side-healthbtn u-display-none" id="sideHealth" title="Subscription health — delivery commitment">
+      <button class="side-healthbtn u-display-none" id="sideHealth" title="Subscription health: delivery commitment">
         <span class="n-name"><span id="sideHealthLbl">Health</span><span class="n-new u-display-none" id="sideHealthBadge"></span></span>
         <span class="n-meta" id="sideHealthMeta">delivery commitment</span>
       </button>
@@ -56,10 +56,10 @@
            2026-09-24 (owner: "将 Reddit account 作为一个左侧栏同等级的栏目, 而非弹窗"):
            从「点开弹窗」改成**与订阅同级的侧栏栏目** —— 样式同 .subnav-item, 点击把内容画在**主区**
            (account-pane), 有 .on 选中态, 不再用对话框。 -->
-      <button class="subnav-item" id="sideProfile" title="Reddit account — set once, we watch your outreach">
+      <button class="subnav-item" id="sideProfile" title="Reddit account: set once, we watch your outreach">
         <span class="n-name"><span class="p" data-i18n="prof.title">Reddit account</span></span>
         <span class="n-meta"><span class="st" id="sideProfileState">·</span>
-          <span id="sideProfileMeta" data-i18n="prof.unset">not set — click to add</span></span>
+          <span id="sideProfileMeta" data-i18n="prof.unset">Not set. Click to add.</span></span>
       </button>
       <!-- 邮件提醒开关 (2026-09-12 owner): 候选积压通知; 此前只有 agent 工具
            (vibe_set_notify) 能改, 用户在界面上看不到状态也改不了。
@@ -131,7 +131,7 @@
            表单留在 DOM 里只是给 JS/文案留引用, 不给入口 (u-display-none)。 -->
       <div class="card u-display-none" id="subNewCard">
         <h2 id="subNewTitle">New subscription</h2>
-        <p id="subNewDesc">Describe your product — the system monitors Reddit and accumulates leads for you.</p>
+        <p id="subNewDesc">Describe your product. The system monitors Reddit and accumulates leads for you.</p>
         <label id="subDescLbl" for="sub-desc">Product description</label>
         <textarea id="sub-desc" placeholder=""></textarea>
         <div class="hint" id="sub-desc-hint"></div>
@@ -189,7 +189,7 @@
       <div id="warmup-pane" class="wb-pane"></div>
       <!-- Reddit 账号 (2026-09-24 owner: 左侧栏同等级栏目 → 内容画在主区, 不再是弹窗) -->
       <div id="account-pane" class="wb-pane"></div>
-      <!-- 词表 / Sub (tab 内容 — 2026-09-12 owner 反馈重排:
+      <!-- 词表 / Sub (tab 内容; 2026-09-12 owner 反馈重排:
            ① 词表 → ② 搜索面 Sub (清单+命中统计+管理**合一**, 原两张表已并)
            → ③ 优化历史(沉底); 标题不再带 [product…] 前缀 —— tab 本身已按订阅隔离) -->
       <div id="kw-pane" class="wb-pane">
@@ -220,7 +220,7 @@
         <!-- ② 搜索面 Sub: 一张表管全部 (清单状态 + 命中统计 + 增删) -->
         <div class="pane-hd u-margin-top-22px">
           <b id="kwmgrSubTitle">Sub sources</b>
-          <span class="sub" data-i18n="kwmgr.subSub">Where leads come from — posts/comments pulled from these subs</span>
+          <span class="sub" data-i18n="kwmgr.subSub">Where leads come from: posts/comments pulled from these subs</span>
           <span class="row u-margin-0">
             <!-- 一键加回 (2026-09-12 owner 定调): 表底"未列入"的历史命中面批量加回搜索面;
                  标签与显隐由 renderSubFace 控制 (仅在有未列入项时出现) -->
@@ -247,10 +247,10 @@
         </div>
         <div class="kwmgr-table-wrap" id="kwmgrHist"></div>
       </div>
-      <!-- 供需判定口径 (per 订阅 — tab 内容; 人工调整, 与 agent 共用) -->
+      <!-- 供需判定口径 (per 订阅 —— tab 内容; 人工调整, 与 agent 共用) -->
       <div id="sd-pane" class="wb-pane">
         <div class="pane-hd">
-          <b id="sdPaneTitle">supply / demand — judgement scope</b>
+          <b id="sdPaneTitle">supply / demand: judgement scope</b>
         </div>
         <!-- 2026-09-06 C: 完整产品描述常驻只读区 (截断后的工作台内入口) -->
         <div class="sd-prod">
@@ -267,11 +267,11 @@
         <div class="eng-sd" id="sdFields">
           <label><span data-i18n="eng.supplyLbl">Supply side (what your product provides)</span>
             <textarea id="sdSupply" rows="2" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.demandLbl">Demand side (target audience profile — main relevance criterion)</span>
+          <label><span data-i18n="eng.demandLbl">Demand side (target audience profile, main relevance criterion)</span>
             <textarea id="sdDemand" rows="3" spellcheck="false"></textarea></label>
           <label><span data-i18n="eng.frictionLbl">Core friction (the gap between supply and demand)</span>
             <textarea id="sdFriction" rows="2" spellcheck="false"></textarea></label>
-          <label><span data-i18n="eng.painLbl">Demand pain (first person — what posts should express)</span>
+          <label><span data-i18n="eng.painLbl">Demand pain (first person; what posts should express)</span>
             <textarea id="sdPain" rows="2" spellcheck="false"></textarea></label>
         </div>
         <div class="eng-hint" data-i18n="sd.hint"></div>
@@ -282,13 +282,13 @@
       </div>
     </div>
 
-    <!-- 订阅健康仪表 (2026-09-08 F2: 交付承诺管理独立页 — 左侧导航入口进入) -->
+    <!-- 订阅健康仪表 (2026-09-08 F2: 交付承诺管理独立页, 左侧导航入口进入) -->
     <div id="view-health" class="view">
       <div class="card">
         <div class="row u-justify-content-1a3087">
           <div class="u-min-width-0">
             <h2 id="healthTitle">Subscription health</h2>
-            <p id="healthDesc" class="u-margin-2px-0-0">Can your search face fill your claim allowance — items supplied vs allowance, with the binding constraint.</p>
+            <p id="healthDesc" class="u-margin-2px-0-0">Can your search face fill your claim allowance: items supplied vs allowance, with the binding constraint.</p>
           </div>
           <button class="btn sm" id="healthRefresh" title="Refresh">↻</button>
         </div>
