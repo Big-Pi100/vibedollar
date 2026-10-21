@@ -1,4 +1,4 @@
-# vibedollar — 帮你找到正在等你的客户
+# vibedollar：帮你找到正在等你的客户
 
 > **在 Reddit 上找客户（find customers on Reddit）——vibedollar 把正在抱怨、求方案的潜在客户带给你。**
 
