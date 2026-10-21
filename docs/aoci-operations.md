@@ -9,25 +9,46 @@
 
 ## 一、日常闭环（改完代码后）
 
-```bash
-# 1. 拿漂移候选（对象改完、到最终稳定状态后再调用，不要在中间状态反复调）
-aoci maintain
+> ⚠️ **CLI 里没有 `aoci maintain`、也没有 `aoci overview`**（rc21 实测均报 `unknown command`）。
+> `maintain` / `overview` 都是 **MCP 工具**名（`aoci_maintain` / `aoci_overview`），不要当命令敲。
 
-# 2. 若有 candidates：整批作者化后一次提交
-#    - 每条必须原样带 candidate_id / path / source_sha256
-#    - code_batch_id = 返回的 code_plan.batch_id（不是 authoring_batch.batch_identity）
-aoci update-entry ...
+### 1. 拿候选（只能走 MCP）
 
-# 3. remaining 非零 → 立刻再 maintain，直到 remaining=0（中间不问用户）
+对象改完、到最终稳定状态后再调，不要在中间状态反复调。
 
-# 4. 证明对齐
-aoci verify && aoci check
-aoci index agent guide          # 期望 stage=aligned complete=true next_action=none
+```jsonc
+mcp__aoci__aoci_maintain({})
+// → code_plan.batch_id                         整批提交时填进 code_batch_id
+// → candidates[].candidate_id / path / source_sha256   原样保留，一个字都别手打
 ```
+
+### 2. 整批作者化后一次提交（MCP）
+
+```jsonc
+mcp__aoci__aoci_update_entry({
+  code_batch_id: "<code_plan.batch_id>",   // 不是 authoring_batch.batch_identity，两者不是一个东西
+  entries: [{ candidate_id, path, source_sha256, new_entry }]
+})
+```
+
+`remaining` 非零 → 立刻再调 `aoci_maintain`，直到 `remaining=0`（中间不问用户）。
+
+### 3. 证明对齐（CLI）
+
+```bash
+aoci verify && aoci check
+aoci index agent guide --agent codex   # --agent 必填，取值 codex | claude | cursor
+# 期望 stage=aligned complete=true next_action=none
+```
+
+CLI 侧另有两个入口，**都不签发候选身份**：
+- `aoci index update` —— 只看漂移**分类**（changed / new / pending_curation / skipped_missing …）
+- `aoci update-entry --path … --entry … --source-sha256 …` —— 单条直写，该 hash 仍须来自 `aoci_maintain`
+- 批量走 staged 协议：`aoci index entries check` → `diff` → `apply`（`recover` 收尾）
 
 **判定标准**：`check` 输出「✓ 可提交（Entries 漂移/待策展/字典/格式/草稿 五净）」才算干净。
 
-### 什么时候**不该**调 maintain
+### 什么时候**不该**调 aoci_maintain
 
 - 纯只读问答、分析、版本核验
 - 受管对象还在改动中（会拿到一批马上又失效的候选）
