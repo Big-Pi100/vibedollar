@@ -294,7 +294,7 @@ def main() -> int:
             CHECKS[k]()
     else:
         c1_yaml(); c2_refs(); c3_assets(); c4_csp(); c5_home(); c6_ui(); c7_pycompile()
-        c9_secret(); c10_manifest(); c11_supervisor_mirror()
+        c9_secret(); c10_manifest(); c11_supervisor_mirror(); c12_doc_cmd()
         if not a.fast:
             c8_regen()
     fails = [r for r in results if not r[0]]
