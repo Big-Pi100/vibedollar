@@ -121,6 +121,12 @@ aoci scope approve --preview-file <...> --actor <id> --out-file <...>
 aoci scope apply   --preview-file <...> --approval-file <...>
 ```
 
+> **两种审批产物别混**（2026-10-21 对 `--help` 实测）：
+> - `--approval-file` 收 `managed-scope-change-approval/v2`（常规路径，上面这条）
+> - `--authorization-file` 收 `aoci-policy-bound-approval/v1`（**项目启用了 policy-bound 审批时**才用它，
+>   两者不是同一份产物，传错会校验失败）
+> 你的项目走哪种，看 `.aoci/config.json` 的 policy 配置，不要靠猜。
+
 ### ⚠️ 时序陷阱（我栽过一次）
 
 **`scope activate` 生成 preview 之后，到 `scope apply` 完成之前，不能修改任何文件、
