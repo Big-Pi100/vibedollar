@@ -51,17 +51,18 @@ deploy_backend() {
 }
 
 deploy_frontend() {
-  say "部署前端（app.js + HTML）"
-  # 必须一起传：app.html 里的 ?v= 变了而 app.js 没变（或反过来），会让用户命中旧缓存
-  scp -o BatchMode=yes site/js/app.js site/app.html site/account.html vibedollar:/tmp/ || return 1
-  ssh -o BatchMode=yes vibedollar 'cd /opt/vibedollar/site && \
-    sudo cp /tmp/app.js js/app.js && \
-    sudo cp /tmp/app.html app.html && \
-    sudo cp /tmp/account.html account.html && \
-    echo "  版本号: $(grep -o "app.js?v=[0-9a-z]*" app.html)"'
+  say "部署前端（全部 site/*.html + site/js/*.js）"
+  # ⚠️ 2026-10-21 教训：原来只传 app.js / app.html / account.html 三个文件。
+  #   改了 index / pricing / about / terms / privacy / 404 之后，脚本照样打印"部署成功"、
+  #   公网自检也 200，但线上那 5 个页面根本没变 —— 部署成功 ≠ 线上更新。
+  #   现在全量传，并回读线上残留计数做自证。
+  local tmp=/tmp/vibedollar_site
+  ssh -o BatchMode=yes vibedollar "rm -rf $tmp && mkdir -p $tmp/js" || return 1
+  scp -o BatchMode=yes site/*.html vibedollar:$tmp/ || return 1
+  scp -o BatchMode=yes site/js/*.js vibedollar:$tmp/js/ || return 1
+  ssh -o BatchMode=yes vibedollar "cd /opt/vibedollar/site && sudo cp $tmp/*.html . && sudo cp $tmp/js/*.js js/ && echo '  已更新 HTML 与 JS'" || return 1
   say "公网自检"
-  ssh -o BatchMode=yes vibedollar \
-    'curl -s -o /dev/null -w "  HTTP %{http_code}\n" "https://vibedollar.net/js/app.js?$(grep -o "app.js?v=[0-9a-z]*" /opt/vibedollar/site/app.html | cut -d= -f2 | sed "s/^/v=/")"'
+  ssh -o BatchMode=yes vibedollar 'cd /opt/vibedollar/site && echo "  版本号: $(grep -o "app.js?v=[0-9a-z]*" app.html)" && echo "  线上残留 &mdash;: $(grep -c "&mdash;" *.html | awk -F: "{s+=\$2} END {print s+0}")" && curl -s -o /dev/null -w "  HTTP %{http_code}\n" https://vibedollar.net/'
 }
 
 deploy_skill() {

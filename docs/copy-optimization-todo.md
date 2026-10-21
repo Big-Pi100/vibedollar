@@ -22,7 +22,37 @@
 
 结果：工具表 **9 行 → 7 行**，无重复、无已删工具名。
 
-## 三、待优化
+## 三、进度（2026-10-21 已执行）
+
+| 范围 | 清理前 | 现在 |
+|---|--:|--:|
+| 站点 HTML | 47（字符 27 + `&mdash;` 20）| **0** |
+| skill 包正文 | 313 | **17**（全在 `data/sd_*.md`）|
+| 根 README | 1 | **0** |
+| 代码块（不动） | 27 | 26 |
+
+**剩余 17 处 = `data/sd_345.md`(6) / `sd_355.md`(6) / `sd_362.md`(5)**：
+真实订阅样例，owner 之前明确定过「内容不换」，所以标点也没动，等确认。
+
+### 实际替换原则（不是机械替换）
+
+| 语境 | 换成 | 例 |
+|---|---|---|
+| 引出解释/列举 | `: ` | `Where leads come from: posts/comments...` |
+| 转折/补充条件 | `; ` | `TARGET_LANG: [en, zh]; the same language throughout` |
+| 并列插入 | `, ` | `(a direct demand post, ...), alongside...` |
+| 独立完整句 | `. ` | `The demand is already there. We surface it.` |
+| 插入语 | 括号 | `(both sides are users; ...)` |
+| `<title>` 分隔 | `\|` | `Terms of Service \| vibedollar` |
+| 中文语境 | `，` / `：` | `（参考，按需加载）` |
+| 表格里单独的 `\| — \|` | **不动** | 那是"无"的占位符，不是标点 |
+
+### ⚠️ 自动替换试过，不可接受
+
+第一版用「em dash 统一换逗号」，产出 `replacement ,  the sd`（双空格）+ 逗号堆砌，
+可读性反而下降。**已回滚，改按行逐条指定标点**（SKILL.md 168 处分三批）。
+
+## 四、原计划（已完成，留档）
 
 ### P1 对外页面 —— 访客第一眼，改动风险低
 
@@ -82,7 +112,7 @@ python tests/test_doc_contract_guards.py         # 契约守卫
 
 `README.md` 正文 1 处。中文「——」不算违规，只有英文 em dash 计入。
 
-## 四、处理流程（沿用上一轮，已验证有效）
+## 五、部署流程（本轮踩到坑，已修脚本）
 
 1. `humanizer` 过一遍（去 AI 味，不删信息）
 2. **em dash 清零**（硬约束；中文破折号不在此列）
@@ -90,7 +120,7 @@ python tests/test_doc_contract_guards.py         # 契约守卫
 4. 部署验证：`bash scripts/deploy_manual.sh frontend` / `bash scripts/deploy_manual.sh skill`
 5. 改了 JS/CSS 必须 bump 页面 `?v=`，再跑 `python scripts/check_asset_versions.py --update`
 
-## 五、复验命令（用 glob 全扫，别用固定文件列表）
+## 六、复验命令（用 glob 全扫，别用固定文件列表）
 
 ```bash
 python - <<'EOF'
@@ -123,7 +153,7 @@ EOF
 
 当前基线（2026-10-21）：**正文 341 / 代码块 27**（含根 README 的 1 处）。
 
-## 六、与旧记录的差异（旧清单已不可信，别照抄）
+## 七、与旧记录的差异（旧清单已不可信，别照抄）
 
 | 旧记录说 | 当前实际 |
 |---|---|
