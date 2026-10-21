@@ -24,7 +24,7 @@
 
 ---
 
-## 1. 三个包（都已备好 · **2026-10-19 重建 1.0.2**）
+## 1. 三个包（都已备好 · **2026-10-21 重建 1.0.3**）
 
 > 本次重建原因：skill 源（`E:/vibedollar-skill-pub` @ `051ca4c`）更新 —— 下线养号章节、工具名同步到 21 个。
 > 三包内容随源同步；分包逻辑未改。**已知待你决定的 3 处源文缺陷见末尾「附」**。
@@ -32,9 +32,9 @@
 
 | 包 | 对应入口 | 内容 | 体积 |
 |:---|:---------|:-----|:-----|
-| **`vibedollar-SKILL-入口用-1.0.2.zip`** | **技能** | `vibedollar/SKILL.md` + `references/` + `scripts/` | **93,054 bytes** |
-| **`vibedollar-EXPERT-入口用-1.0.2.zip`** | **专家** | `plugin.json` + `.mcp.json`（声明依赖 vibedollar MCP）+ `agents/vibedollar.md` + `avatars/expert.png`（512×512 正式插画）+ `skills/vibedollar/…` | **423,331 bytes** |
-| **`vibedollar-CONNECTOR-入口用-1.0.2.zip`** | **连接器** | `connector-meta.json` + `mcp.json` + `token-schema.json` + `icon.svg` + `skills/` | **95,780 bytes** |
+| **`vibedollar-SKILL-入口用-1.0.3.zip`** | **技能** | `vibedollar/SKILL.md` + `references/` + `scripts/` | **92,906 bytes** |
+| **`vibedollar-EXPERT-入口用-1.0.3.zip`** | **专家** | `plugin.json` + `.mcp.json`（声明依赖 vibedollar MCP）+ `agents/vibedollar.md` + `avatars/expert.png`（512×512 正式插画）+ `skills/vibedollar/…` | **423,183 bytes** |
+| **`vibedollar-CONNECTOR-入口用-1.0.3.zip`** | **连接器** | `connector-meta.json` + `mcp.json` + `token-schema.json` + `icon.svg` + `skills/` | **95,632 bytes** |
 
 **命名规则**（2026-10-15 owner 定）—— **两个常量，刻意的差异**：
 
@@ -72,9 +72,9 @@
 
 1. 登录 `open.workbuddy.cn` → 开发者认证（个人：身份证 + 手机号 + 邮箱）
 2. **选对入口**：
-   - 做**技能** → 走「技能」入口 → 传 `vibedollar-SKILL-入口用-1.0.2.zip`
-   - 做**专家** → 走「专家」入口 → 传 `vibedollar-EXPERT-入口用-1.0.2.zip`
-   - 做**连接器** → 走「连接器」入口 → 传 `vibedollar-CONNECTOR-入口用-1.0.2.zip`
+   - 做**技能** → 走「技能」入口 → 传 `vibedollar-SKILL-入口用-1.0.3.zip`
+   - 做**专家** → 走「专家」入口 → 传 `vibedollar-EXPERT-入口用-1.0.3.zip`
+   - 做**连接器** → 走「连接器」入口 → 传 `vibedollar-CONNECTOR-入口用-1.0.3.zip`
 3. 填表 → 提交审核（安全扫描 → AI 审核 → 人工抽检）
 
 > 💡 我的建议：**先试「专家」** —— 专家可**声明依赖 vibedollar MCP + 自动引导用户填 API key**，且有专门的 `14-WorldWise`（跨境/海外拓展）分类，最贴合"海外需求调研"这个定位。
@@ -93,7 +93,7 @@
 | `quickPrompts` | ①我想做个产品，先确认有没有人要 ②帮我找第一批海外客户 ③我 **vibecoding** 做了个东西，有人要吗 |
 | `keywords` | demand research, customer discovery, **vibe coding, vibecoding**（⚠️ 两种写法都留）, reddit, indie hacker, overseas demand, product validation, lead generation |
 | `categoryId` | `14-WorldWise` ⚠️ 以表单实际选项为准 |
-| `version` | `1.0.2`（`1.0.0` 已上架；1.0.1＝改名，1.0.2＝同步 skill 源更新） |
+| `version` | `1.0.3`（1.0.0 已上架；1.0.1＝改名，1.0.2＝工具面同步，1.0.3＝正文清 em dash） |
 | `author` | `vibedollar`（`support@vibedollar.net`）⚠️ 可换你的开发者名称 |
 
 **名称已定**（2026-10-15）：**`vibedollar需求调研`** —— owner「名称改成 vibedollar需求调研，要把我们的品牌加上去」。
@@ -148,7 +148,7 @@
 ### 🟠 引流
 | 动作 | 状态 |
 |:-----|:-----|
-| 上架**配套免费 Skill**（`vibedollar-SKILL-入口用-1.0.2.zip` 已就绪，可直接传） | 待做 |
+| 上架**配套免费 Skill**（`vibedollar-SKILL-入口用-1.0.3.zip` 已就绪，可直接传） | 待做 |
 | **用 vibedollar 找自己的第一批客户**（订阅 `vibe coding` / `indie hacker` 词） | 待做 |
 | 官网加「vibe coding 前置条件」落地页 | 待做 |
 | **CodeBuddy 侧分发**（vibe coder 的真正主场） | 待做 |
@@ -180,6 +180,9 @@ grep -cE "vibe_sub_delivery|platform_prior_advisory|postable_now|karma_trend" SK
 （`|| true` 是为了让退出码归 0：`grep -c` 在**无匹配**时返回 1，放在 `&&` 链里会中断脚本，
 看起来像"检查失败"，其实是"没有命中"——正是它该有的结果。）
 
-**1.0.2 三包无需重打**：包在 2026-10-20 00:13 生成，晚于源文提交 `bad124e`（00:05）；
-包内 SKILL.md 与源文的差异只有打包器注入的 frontmatter（`display_name` / `category` / `version` 等）。
-
+**2026-10-21 重打为 1.0.3**：源文做了正文 em dash 清理（17 文件 / 264 行，**纯标点**：`—` → `:` / `,`；
+中文 `——` 未动），涉及包内 13 个文件，故 1.0.2 的包已过期。1.0.3 已逐文件比对，**与源零差异**。
+> ⚠️ 这次 em dash 改动目前**只存在于主仓子模块工作区**（`git -C publish/vibedollar-skill status` = ` m`），
+> **没有提交、也没进 `vibedollar-skill-pub` 仓库**（那边仍停在 `bad124e`）。上传前请先提交并推送，
+> 否则别人 clone 到的是未清理版本，且子模块一 `checkout` 改动就丢。
+

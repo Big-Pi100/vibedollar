@@ -17,7 +17,7 @@ from pathlib import Path
 SRC = Path(r"E:/vibedollar/publish/vibedollar-skill")
 DIST = Path(r"E:/vibedollar/publish/workbuddy-dist")
 NAME = "vibedollar"
-VER = "1.0.2"  # 2026-10-19: skill 源更新（下线养号章节 + 工具名同步）→ 1.0.1 之后递增
+VER = "1.0.3"  # 2026-10-21: skill 源清了正文 em dash（17 文件 / 264 行，纯标点）→ 1.0.2 之后递增
 
 # 2026-10-15 (owner): 「名称改成 vibedollar需求调研, 要把我们的品牌加上去」。
 # ⚠️ 显示名出现在**三处** —— `plugin.json` / `agents/*.md` frontmatter / 技能包 frontmatter。
