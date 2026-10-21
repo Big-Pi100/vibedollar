@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-10-19T05:43:07Z",
-  "updated_at": "2026-10-19T13:54:29Z",
+  "updated_at": "2026-10-19T14:25:28Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -416,6 +416,12 @@
       "sha256": "400682185d2dc5a0001aeb4baf2c3fb97f665f7840d61075f14eb2c32d82228f",
       "size": 3247,
       "normalized_sha256": "400682185d2dc5a0001aeb4baf2c3fb97f665f7840d61075f14eb2c32d82228f"
+    },
+    "scripts/deploy_manual.sh": {
+      "role": "observe",
+      "sha256": "a31447b12c20b08d61151682a6040221aa80d1be897123de87f068aecb20189d",
+      "size": 3775,
+      "normalized_sha256": "a31447b12c20b08d61151682a6040221aa80d1be897123de87f068aecb20189d"
     },
     "scripts/deploy_material.sh": {
       "role": "observe",
@@ -13371,9 +13377,9 @@
     },
     "scripts/systemd-scripts.json": {
       "role": "observe",
-      "sha256": "66d70925cc8016cf9856a7b4211497af2e921e02570b243f75e6e383cf399a00",
+      "sha256": "6e111c5e899e2ba1d5a5200680260ad93ffd32f7d60f99129c7d790beefad606",
       "size": 26599,
-      "normalized_sha256": "66d70925cc8016cf9856a7b4211497af2e921e02570b243f75e6e383cf399a00"
+      "normalized_sha256": "6e111c5e899e2ba1d5a5200680260ad93ffd32f7d60f99129c7d790beefad606"
     },
     "scripts/test_account_flow.js": {
       "role": "observe",
