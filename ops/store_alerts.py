@@ -112,8 +112,17 @@ def net_trend_alerts(net_days: list[dict],
 
     判据 (owner 原话): **连续每天都是净减 = 问题; 上下浮动 = 稳态**。
       · **只在方向连续时才报** —— 轮转系统的健康形态是"出窗即删、进出相抵",
-        Δ 应在 0 附近上下浮动; 连续同向才是"取货帽/保留帽错位"的形态。
+        Δ 应在 0 附近上下浮动。
       · 因此**不设"单日幅度"阈值** —— 幅度天然就大, 与健康无关 (那正是旧判据的病根)。
+
+    ⚠️ 2026-10-21 补充: **连续净减有第三种解释 —— 正在收敛**。
+      2026-09-16 owner 把保留规则从「保底」改成「上限」(超窗 OR 超 rank-cap 全删),
+      存量超帽行要被逐日削掉, 这期间必然是连续净减。它是**设计收敛**, 不是口径错位。
+      区分判据: **净减幅度是否在收窄**(最近一天 |Δ| < 最早一天 |Δ| × 0.8)。
+        收窄  → 收敛中, 文案标"收敛过程, 继续观察", 仍报 🟡 但不下"错位"结论;
+        未收窄 → 维持"连续同向 = 取货/保留口径疑似错位"。
+      实测 2026-10-21: post_store 177 万行 / 27131 个 sub 中仅 1278 个超 300 条帽
+      (95% 已收敛), 交付行受 `NOT EXISTS delivered_log` 保护不被删 ⇒ 该场景确为收敛尾部。
 
     ⚠️ 为什么不再拿 `fetched_at >= 24h` 当"采集量": 它量的是**幸存者**
       (取货后又被 rank-cap 删掉的不算), 而 `n_tup_ins` 量的是**取货量**。
@@ -140,9 +149,17 @@ def net_trend_alerts(net_days: list[dict],
         # max(0,·): out 与 Δ 理论上自洽 (取货=删除+Δ 恒 ≥0), 但若某天缺 store_metrics,
         #   Δ 会跨两天算 → 可能出现负"取货"; 夹到 0 免得报告里出现"取货 -93"这种怪数。
         ins = max(0, sum(int(d.get(key + "_out") or 0) + int(d.get(key) or 0) for d in head))
-        out.append(("🟡", "%s **连续 %d 天净减** (合计 %s 行) — 连续同向 = 取货/保留口径疑似错位; "
-                          "同期取货 %s / 删除 %s"
-                    % (name, streak, format(cum, ","), format(ins, ","), format(dele, ","))))
+        # 2026-10-21: 连续净减有第三种解释 —— 正在收敛 (见 docstring)。
+        #   判据: 最近一天的净减幅度比最早一天收窄 >=20% ⇒ 视为收敛过程, 不下"错位"结论。
+        _newest, _oldest = abs(ser[0]), abs(ser[streak - 1])
+        _converging = streak >= 2 and _newest > 0 and _newest < _oldest * 0.8
+        _note = ("净减幅度在收窄 (%s → %s/天) — 形态符合「保留上限」改造的收敛过程, "
+                 "继续观察: 幅度持续递减即非缺陷"
+                 % (format(_oldest, ","), format(_newest, ","))) if _converging else \
+                "连续同向且幅度未收窄 = 取货/保留口径疑似错位"
+        out.append(("🟡", "%s **连续 %d 天净减** (合计 %s 行) — %s; 同期取货 %s / 删除 %s"
+                    % (name, streak, format(cum, ","), _note,
+                       format(ins, ","), format(dele, ","))))
     return out
 
 
