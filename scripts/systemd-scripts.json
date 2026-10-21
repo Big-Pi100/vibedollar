@@ -140,7 +140,7 @@
   {
    "live": "/opt/vibedollar/publish/vibedollar-skill/SKILL.md",
    "repo": "publish/vibedollar-skill/SKILL.md",
-   "md5": "cc909f6ac08ec75b17b3b012f721fae4",
+   "md5": "b84eee70a81a74c98309fd903a5c6eca",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
@@ -148,7 +148,7 @@
   {
    "live": "/opt/vibedollar/publish/vibedollar-skill/SKILL.zh-CN.md",
    "repo": "publish/vibedollar-skill/SKILL.zh-CN.md",
-   "md5": "911a7b50951ddf441e1905ff522693a0",
+   "md5": "9d3624ce2d77baa7e1f57593596a91e9",
    "in_repo": true,
    "need_exec": false,
    "exec_why": ""
