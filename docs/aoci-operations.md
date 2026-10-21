@@ -41,7 +41,7 @@ aoci index agent guide --agent codex   # --agent 必填，取值 codex | claude 
 # 期望 stage=aligned complete=true next_action=none
 ```
 
-CLI 侧另有两个入口，**都不签发候选身份**：
+CLI 侧另有三个入口，**都不签发候选身份**：
 - `aoci index update` —— 只看漂移**分类**（changed / new / pending_curation / skipped_missing …）
 - `aoci update-entry --path … --entry … --source-sha256 …` —— 单条直写，该 hash 仍须来自 `aoci_maintain`
 - 批量走 staged 协议：`aoci index entries check` → `diff` → `apply`（`recover` 收尾）
