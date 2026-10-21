@@ -95,36 +95,17 @@ def main() -> int:
         except Exception as e:  # noqa: BLE001
             out["issues"].append(["🟡", "养号效果读取失败: %s" % str(e)[:60]])
 
-        # ── 达人覆盖 + 语料 ────────────────────────────────────────────────────
+        # ── 语料（2026-10-21 改）──────────────────────────────────────────────
+        # 养号功能于 2026-10-19 下线（vibedollar_v2/pipeline/warmup.py 已删除），
+        # 原「达人覆盖」检查依赖 wu.WARMUP_SEED / wu.same_kind_subs → ImportError，
+        # 且该指标本身已无意义（不再养号）。整块移除，语料统计改为全库 Top8。
+        out["talent"] = {"removed": True, "reason": "warm-up retired 2026-10-19"}
         try:
-            from vibedollar_v2.pipeline import outreach_advice as oa, warmup as wu
-            subs = [x["sub"] for x in wu.WARMUP_SEED if x.get("role") == "comment"]
-            self_ok = fb_ok = none_ok = 0
-            detail = []
-            for s in subs:
-                sc = oa.style_corpus(s, picks=3, total=10, fallback_subs=wu.same_kind_subs(s, limit=6))
-                tp = int(sc.get("target_sub_picks") or 0)
-                fb = len(sc.get("fallback_used") or [])
-                if tp >= 2:
-                    self_ok += 1
-                    detail.append("%s:self%d" % (s, tp))
-                elif fb:
-                    fb_ok += 1
-                    detail.append("%s:fb%d" % (s, fb))
-                else:
-                    none_ok += 1
-                    detail.append("%s:none" % s)
-            out["talent"] = {"subs": len(subs), "self": self_ok, "fallback": fb_ok,
-                             "none": none_ok, "detail": detail[:12]}
-            if self_ok == 0:
-                out["issues"].append(["🟡", "养号社区一个都选不出自家达人 (全靠兜底) —— 该补语料了"])
-            ph = ",".join(["?"] * len(subs))
-            rows = c.execute("SELECT sub, COUNT(*) n FROM comment_store WHERE lower(sub) IN ("
-                             + ph + ") GROUP BY sub ORDER BY n DESC LIMIT 8",
-                             tuple(x.lower() for x in subs)).fetchall()
+            rows = c.execute("SELECT sub, COUNT(*) n FROM comment_store "
+                             "GROUP BY sub ORDER BY n DESC LIMIT 8").fetchall()
             out["corpus"] = [{"sub": dict(r)["sub"], "n": int(dict(r)["n"])} for r in rows]
         except Exception as e:  # noqa: BLE001
-            out["issues"].append(["🟡", "达人覆盖检查失败: %s" % str(e)[:60]])
+            out["issues"].append(["🟡", "语料统计失败: %s" % str(e)[:60]])
 
         # ── 触达建议索引 (2026-09-24 §3.31: 缺一条 = 一次建议退化到 25–44s, 静默回归) ──
         try:

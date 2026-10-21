@@ -71,7 +71,9 @@ ENTRIES = [
     # cron 直执行 (归运维机 §12 白名单的也一并纳 md5 比对)
     ("/opt/vibedollar/ops/ops_check.py", "scripts/ops/ops_check.py"),
     ("/opt/vibedollar/ops/mkt_check.py", "scripts/ops/mkt_check.py"),
-    ("/opt/vibedollar/ops/pg_backup.sh", "ops/pg_backup.sh"),
+    ("/opt/vibedollar/ops/pg_backup.sh", "scripts/ops/pg_backup.sh"),
+    # 2026-10-21: 原映射写的是 "ops/pg_backup.sh"（仓库根），但同目录的 .py 全在
+    #   scripts/ops/ —— 仓库根根本没有 ops/，该条一直报"仓库里不存在"。统一到 scripts/ops/。
     # 2026-09-19 (反向漂移任务): ops_check 的**判定模块**。它一直被 deploy_python
     # 按 DEST_OVERRIDE 落到 ops/ 部署, 却不在清单里 → 内容无 md5 比对 (§13 看不见它),
     # 反向检查也会把它当成"线上多出来的文件"。纯函数判定模块静默漂移 = 判级口径分裂。
