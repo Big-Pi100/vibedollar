@@ -155,19 +155,31 @@
 
 ---
 
-## 附：重建时发现的源文缺陷（2026-10-19，未改，待定）
+## 附：重建时发现的源文缺陷（2026-10-19 发现 → 2026-10-20 全部修完）
 
-包已按**当前源文**生成并校验通过；但源文里有 3 类问题会在 agent 实际调用时出错，**建议先改源再传**：
+> **状态：已闭环，这一段不需要再动。**
+> 下面 3 类缺陷 + 批量改名留下的重复名 + README 那行，都已在 2026-10-20 的提交里修掉
+> （`bad124e` 及同批），并在 `publish/vibedollar-skill` 复查为 **0 残留**。
+> **保留这张表只为留痕 —— 不要照着它再去"修"一遍。**
 
-| # | 位置 | 问题 | 依据 |
+| # | 位置 | 当时的问题 | 现状 |
 |:--|:--|:--|:--|
-| 1 | `SKILL.md` L170 | 写「养号工具（`vibe_warmup_*`, **`vibe_doctor`**）现在返回 `tool_removed`」—— **`vibe_doctor` 没下线**，它已被改造为 perf/supply/purge 三个 `what` 的内部诊断 | `mcp_server.py:7780` `def vibe_doctor`，无 `tool_removed` 分支 |
-| 2 | `SKILL.md` L319 | 仍在教 agent「karma 不够就调 `vibe_doctor(subscription_id)`，它把社区分成 postable now / gate short by N / ETA」—— **该输出已随养号功能一起消失**；同段引用的 `karma_trend` / `platform_prior_advisory` / `postable_now` 在服务端 **0 命中** | `grep` 服务端：三者均为 0 次 |
-| 3 | `SKILL.md` L328 / `SKILL.zh-CN.md` L281 | 引用了**不存在**的工具 `vibe_sub_delivery`（真名 `vibe_delivery`） | 服务端仅 21 个工具，无 `vibe_sub_delivery` |
+| 1 | `SKILL.md` L170 | 写「养号工具（`vibe_warmup_*`, **`vibe_doctor`**）现在返回 `tool_removed`」—— `vibe_doctor` 其实没下线 | 已改为「`vibe_warmup_*` 已从服务端移除 → 协议级 unknown tool；**`vibe_doctor` 仍存在**（perf/supply/purge），只是养号那条路由没了」 |
+| 2 | `SKILL.md` L319 | 仍在教「karma 不够就调 `vibe_doctor(subscription_id)`，给出 postable now / target karma / ETA」—— 该输出随养号功能一起消失；`karma_trend` / `platform_prior_advisory` / `postable_now` 在服务端 0 命中 | 已改为指向 `vibe_community(kind="safety")`；`prior.advisory` 换成按 `publish_verdict.basis == "archive_gate"` 判断 |
+| 3 | `SKILL.md` L328 / `SKILL.zh-CN.md` L281 | 引用了**不存在**的工具 `vibe_sub_delivery`（真名 `vibe_delivery`） | 已改 `vibe_delivery`（两版各 1 处） |
+| 4 | 多处 | 批量改名留下的同名重复（如 `vibe_catalog / vibe_catalog`）。成因：旧文本里本是**成对的不同工具**，一次性改名把它们压成了同一个名字 | 清 **22 处**，全仓剩余 0 |
+| 5 | `README.md` / `README.zh-CN.md` | `vibe_score_discuss` 一行 —— 21 个工具里没这个工具（已并入 `vibe_score(discuss=true)`） | 已删该行 |
 
-另有**批量替换留下的重复名**（不影响功能，但读起来像 bug）：`vibe_catalog / vibe_catalog`（L58/97/597/633）、
-`vibe_delivered / vibe_delivered`（L330）、README 表里的 `vibe_register / vibe_register`、`vibe_delivered / vibe_delivered`、
-`vibe_account / vibe_account`。成因：旧文本里是**成对的不同工具**（如 `vibe_sub_catalog / vibe_sub_search`、
-`vibe_delivered / vibe_get_delivered`），一次性改名把它们压成了同一个名字。
+**复查命令**（任何人可复验，期望全部为 0）：
 
-README（不进包，仅仓库）里还有 `vibe_score_discuss` 一行 —— 21 个工具里没有这个工具。
+```bash
+cd publish/vibedollar-skill
+grep -cE "vibe_sub_delivery|platform_prior_advisory|postable_now|karma_trend" SKILL.md SKILL.zh-CN.md || true
+```
+
+（`|| true` 是为了让退出码归 0：`grep -c` 在**无匹配**时返回 1，放在 `&&` 链里会中断脚本，
+看起来像"检查失败"，其实是"没有命中"——正是它该有的结果。）
+
+**1.0.2 三包无需重打**：包在 2026-10-20 00:13 生成，晚于源文提交 `bad124e`（00:05）；
+包内 SKILL.md 与源文的差异只有打包器注入的 frontmatter（`display_name` / `category` / `version` 等）。
+
