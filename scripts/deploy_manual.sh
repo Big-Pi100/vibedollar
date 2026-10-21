@@ -79,15 +79,27 @@ deploy_skill() {
      echo "  已更新: $(grep -cE "^\| .vibe_[a-z_]+. \|" SKILL.md) 个工具行"'
 }
 
+sync_manifest() {
+  say "同步脚本清单（systemd-scripts.json）"
+  # ⚠️ 2026-10-21 教训：清单只在本地 --update 刷新、**没部署到业务机**，
+  #   业务机就拿旧 md5 去比新文件，巡检报「SKILL.md 线上 ≠ 仓库」—— 是假漂移。
+  #   清单 26.7K 直接 scp 会触发传输阈值（多文件/大文件被 reset），gzip 后约 5K 可过。
+  python scripts/check_systemd_scripts.py --update >/dev/null 2>&1 || { echo "  刷新清单失败"; return 1; }
+  gzip -c scripts/systemd-scripts.json | ssh -o BatchMode=yes vibedollar \
+    'gunzip > /tmp/m.json && sudo cp /tmp/m.json /opt/vibedollar/scripts/systemd-scripts.json' || return 1
+  echo "  已同步（$(gzip -c scripts/systemd-scripts.json | wc -c) bytes）"
+}
+
 case "$MODE" in
   check)    check_drift ;;
-  backend)  deploy_backend ;;
+  backend)  deploy_backend && sync_manifest ;;
   frontend) deploy_frontend ;;
-  skill)    deploy_skill ;;
+  skill)    deploy_skill && sync_manifest ;;
   all)
     deploy_backend
     deploy_frontend
     deploy_skill
+    sync_manifest
     say "收尾：跑守卫测试"
     python tests/test_doc_contract_guards.py 2>&1 | tail -2
     ;;
