@@ -257,9 +257,26 @@ def c11_supervisor_mirror() -> None:
     record(ma == mb and not _more, name, _detail)
 
 
+def c12_doc_cmd() -> None:
+    """文档里写的 aoci 命令/flag 是否与真实二进制一致（2026-10-21 加的）。
+
+    起因：docs/aoci-operations.md 第一节把 MCP 工具名当 CLI 命令写（`aoci maintain`），
+    真实情况是 unknown command，而这个错被固化进了 skill。
+    找不到 aoci 二进制时跳过（不是所有机器都装），不拦 push。
+    """
+    p = ROOT / "scripts" / "check_doc_commands.py"
+    if not p.exists():
+        record(False, "文档 CLI 命令与真实二进制一致", "缺 scripts/check_doc_commands.py")
+        return
+    rc, out = run([PY, str(p)])
+    last = [ln for ln in (out or "").splitlines() if ln.strip()]
+    record(rc == 0, "文档 CLI 命令与真实二进制一致",
+           last[-1] if last else "")
+
+
 CHECKS = {"1": c1_yaml, "2": c2_refs, "3": c3_assets, "4": c4_csp,
           "5": c5_home, "6": c6_ui, "7": c7_pycompile, "8": c8_regen, "9": c9_secret,
-          "10": c10_manifest, "11": c11_supervisor_mirror}
+          "10": c10_manifest, "11": c11_supervisor_mirror, "12": c12_doc_cmd}
 
 
 def main() -> int:
@@ -272,7 +289,7 @@ def main() -> int:
         for k in a.only.split(","):
             k = k.strip()
             if k not in CHECKS:
-                print(f"  未知检查项: {k} (可选 1-11)")
+                print(f"  未知检查项: {k} (可选 1-12)")
                 return 2
             CHECKS[k]()
     else:

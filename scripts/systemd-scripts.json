@@ -652,6 +652,7 @@
    "scripts/check_app_read_contract.py",
    "scripts/check_asset_versions.py",
    "scripts/check_deploy_refs.py",
+   "scripts/check_doc_commands.py",
    "scripts/check_skill_doc_calls.py",
    "scripts/check_sub_desc_alignment.py",
    "scripts/check_sub_key_case.py",
