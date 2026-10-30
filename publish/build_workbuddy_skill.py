@@ -17,7 +17,8 @@ from pathlib import Path
 SRC = Path(r"E:/vibedollar/publish/vibedollar-skill")
 DIST = Path(r"E:/vibedollar/publish/workbuddy-dist")
 NAME = "vibedollar"
-VER = "1.0.3"  # 2026-10-21: skill 源清了正文 em dash（17 文件 / 264 行，纯标点）→ 1.0.2 之后递增
+VER = "1.0.4"  # 2026-10-30: 注册引导改为「没 key 先填 unregistered，让 agent 帮你注册」
+                   #   （实测 initialize + vibe_register 均不鉴权，占位符 key 可连通并注册）
 
 # 2026-10-15 (owner): 「名称改成 vibedollar需求调研, 要把我们的品牌加上去」。
 # ⚠️ 显示名出现在**三处** —— `plugin.json` / `agents/*.md` frontmatter / 技能包 frontmatter。
@@ -114,8 +115,8 @@ MCP_JSON = {
                         "title": {"zh": "配置 vibedollar API Key",
                                   "en": "Configure vibedollar API Key"},
                         "description": {
-                            "zh": "请输入 vibedollar API Key。还没有？先到 vibedollar.net/account.html 用邮箱注册（免费），Key 会发送到你的邮箱。",
-                            "en": "Enter your vibedollar API key. No key yet? Register with your email at vibedollar.net/account.html (free) — the key is emailed to you.",
+                            "zh": "粘贴 vibedollar API Key。还没有 Key？直接填 unregistered —— 装好后在对话里说「帮我注册」，验证码会发到你邮箱，从邮件复制 Key 回来替换即可（免费档含每月 1,000 条线索）。",
+                            "en": "Paste your vibedollar API key. No key yet? Just enter unregistered - once installed, ask me to register you; a 6-digit code is emailed to you and you paste the key from that email back here (free tier: 1,000 leads/month).",
                         },
                         "docUrl": "https://vibedollar.net/account.html",
                         "docLabel": {"zh": "如何获取 API Key", "en": "How to get an API key"},
@@ -123,7 +124,7 @@ MCP_JSON = {
                             {
                                 "key": "VIBEDOLLAR_API_KEY",
                                 "label": {"zh": "vibedollar API Key", "en": "vibedollar API Key"},
-                                "placeholder": {"zh": "粘贴你的 API Key", "en": "Paste your API key"},
+                                "placeholder": {"zh": "粘贴 API Key；还没有就填 unregistered", "en": "Paste your API key, or enter unregistered if you have none"},
                                 "type": "password",
                                 "required": True,
                                 "description": {"zh": "将写入 Authorization: Bearer 请求头",
@@ -151,17 +152,22 @@ CONNECTOR_META = {
     "name": _CN_ZH,
     "name_zh": _CN_ZH,
     "name_en": _CN_EN,
-    "description": "描述你的产品，持续收集 Reddit 上正在寻找这类方案的人。",
-    "description_zh": "描述你的产品，持续收集 Reddit 上正在寻找这类方案的人。",
-    "description_en": "Describe your product and continuously collect people on Reddit who are actively looking for that kind of solution.",
+    # 2026-10-30: 原描述**完全没提需要 API Key** —— 用户看卡片以为装上就能用，
+    #   装上后才发现要填 Key，卡在这里流失（上架至今日志显示外部 MCP 请求 0）。
+    #   现在把「没 key 也能先装」写进卡片，并用 unregistered 占位符实测可调 vibe_register。
+    "description": "描述你的产品，持续收集 Reddit 上正在寻找这类方案的人。首次使用需 API Key —— 还没有？直接填 unregistered 装好，在对话里让我帮你注册（验证码发你邮箱）。",
+    "description_zh": "描述你的产品，持续收集 Reddit 上正在寻找这类方案的人。首次使用需 API Key —— 还没有？直接填 unregistered 装好，在对话里让我帮你注册（验证码发你邮箱）。",
+    "description_en": "Describe your product and continuously collect people on Reddit who are actively looking for that kind of solution. Needs an API key on first use - no key yet? Enter `unregistered`, then ask me to register you (a code is emailed to you).",
     "source": "vibedollar",
     "type": "mcp",
     "version": VER,
     "examples_zh": [
+        "我还没有 API Key，先帮我注册一个",
         "帮我调研一下海外有没有人在找团队知识库这类工具",
         "看看 Reddit 上最近有没有人抱怨现有的表单工具",
     ],
     "examples_en": [
+        "I don't have an API key yet - register one for me",
         "Research whether anyone overseas is looking for a team wiki tool",
         "See if people on Reddit are complaining about existing form tools",
     ],
@@ -183,10 +189,14 @@ CONNECTOR_MCP = {
 TOKEN_SCHEMA = {
     "title": "配置 vibedollar API Key",
     "title_en": "Configure vibedollar API Key",
-    "description": "请输入 vibedollar API Key。凭证仅存储在本机 ~/.workbuddy 目录下，不会上传云端。还没有 Key？到 vibedollar.net/account.html 用邮箱注册（免费档含每月 1,000 条线索），Key 会发送到你的邮箱。\n\n提示：这一服务位于境外，跨境网络偶有波动——若连接超时，重试一次通常即可。",
-    "description_en": "Enter your vibedollar API key. Credentials stay on this machine only. No key yet? Register with your email at vibedollar.net/account.html (free tier: 1,000 leads/month) - the key is emailed to you.",
+    # 2026-10-30: 关键改动 —— 原来只说"去 account.html 注册"，用户要跳浏览器填表单；
+    #   实测发现 MCP 的 initialize 与 vibe_register **都不鉴权**，任何占位符 key 都能连通并注册。
+    #   所以把「填 unregistered 先装上 → 在对话里让 agent 帮你注册」作为主路径，
+    #   网站注册降为备选。用户只需从邮箱复制 key 回来替换。
+    "description": "粘贴 vibedollar API Key。\n\n还没有 Key？直接填 unregistered —— 装好后在对话里说「帮我注册」，我会把 6 位验证码发到你邮箱，你从邮件复制 Key 回来替换这里即可（免费档含每月 1,000 条线索）。\n\n凭证仅存储在本机 ~/.workbuddy 目录下，不会上传云端。服务位于境外，跨境网络偶有波动——连接超时重试一次通常即可。",
+    "description_en": "Paste your vibedollar API key.\n\nNo key yet? Just enter unregistered - once installed, say \"register me\" in the chat; I will email you a 6-digit code, and you paste the key from that email back here (free tier: 1,000 leads/month).\n\nCredentials stay on this machine only. The service is hosted outside your region - retry once if the first connect times out.",
     "docUrl": "https://vibedollar.net/account.html",
-    "docLabel": "如何获取 API Key？",
+    "docLabel": "没有 Key？也可以在网页注册",
     "fields": [
         {
             "key": "VIBEDOLLAR_API_KEY",
@@ -194,7 +204,7 @@ TOKEN_SCHEMA = {
             "label_en": "vibedollar API Key",
             "type": "password",
             "required": True,
-            "placeholder": "粘贴你的 API Key",
+            "placeholder": "粘贴 API Key；还没有就填 unregistered",
             "description": "将写入 Authorization: Bearer 请求头",
         }
     ],

@@ -274,9 +274,46 @@ def c12_doc_cmd() -> None:
            last[-1] if last else "")
 
 
+def c13_aoci_aligned() -> None:
+    """AOCI 认知层是否已对齐（2026-10-21 加的）。
+
+    起因：AGENTS.md「任务收尾与认知维护」规则 6 明确要求「受 AOCI 管理对象变化时，
+    达到最终稳定状态后调用一次 aoci_maintain」—— 契约一直在，但 2026-10-21 一天
+    改了 19 个路径、只在被外部信号（巡检报警 / 用户质疑）触发时更新过两次，
+    中间整天处于 stale。**写在 AGENTS.md 里靠自觉读不住，所以改成机器拦。**
+
+    跳过条件（不拦 push）：仓库未接入认知层（无 .aoci/）、aoci 二进制不可用。
+    这两条都是"这台机器/这个仓库没这个能力"，不是"认知没对齐"。
+    """
+    if not (ROOT / ".aoci").is_dir():
+        record(True, "AOCI 认知层已对齐", "未接入认知层（无 .aoci/），跳过")
+        return
+    aoci = os.environ.get("AOCI_BIN") or "aoci"
+    try:
+        rc, out = run([aoci, "--repo", str(ROOT), "index", "agent", "guide",
+                       "--agent", "claude"], timeout=120)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        record(True, "AOCI 认知层已对齐", "aoci 不可用，跳过（设 AOCI_BIN 可指定路径）")
+        return
+    stage = ""
+    for ln in (out or "").splitlines():
+        if "stage=" in ln:
+            stage = ln.split("stage=")[1].split()[0]
+            break
+    if stage == "aligned":
+        record(True, "AOCI 认知层已对齐", "stage=aligned")
+        return
+    record(False, "AOCI 认知层已对齐",
+           f"stage={stage or '?(guide 跑不通)'} —— 改完受管对象后必须收口："
+           f"aoci_maintain → aoci_update_entry → verify/check/guide，直到 stage=aligned。"
+           f"依据 AGENTS.md「任务收尾与认知维护」规则 6/8。"
+           f"确认无受管变化可改 .aoci/baseline 后重跑本项")
+
+
 CHECKS = {"1": c1_yaml, "2": c2_refs, "3": c3_assets, "4": c4_csp,
           "5": c5_home, "6": c6_ui, "7": c7_pycompile, "8": c8_regen, "9": c9_secret,
-          "10": c10_manifest, "11": c11_supervisor_mirror, "12": c12_doc_cmd}
+          "10": c10_manifest, "11": c11_supervisor_mirror, "12": c12_doc_cmd,
+          "13": c13_aoci_aligned}
 
 
 def main() -> int:

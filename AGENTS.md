@@ -1,3 +1,28 @@
+<!-- ⚠️ 本段是项目自有规则，不属于 gitnexus / aoci 管理块，不会被它们覆盖 -->
+
+## 硬门禁：push 前 AOCI 必须对齐
+
+`scripts/prepush_check.py` 第 13 项会跑 `aoci index agent guide`，
+**`stage != aligned` 直接拦 push**。
+
+改完任何受 AOCI 管理对象后，必须收口（依据下方 AOCI 段「任务收尾与认知维护」规则 6/8）：
+
+```
+aoci_maintain  →  aoci_update_entry（整批）  →  verify + check + guide
+```
+
+直到 `stage=aligned complete=true next_action=none`。
+
+**为什么加机器门禁**：2026-10-21 一天改了 19 个路径，但只在被外部信号
+（巡检报 `blocked`、用户质疑）触发时更新过两次，中间整天 stale。
+契约一直写在下面的 AOCI 段里 —— **但没人读就没有约束力**。
+所以把它变成 push 的硬条件，不依赖自觉。
+
+> 跳过条件（不拦 push）：仓库没有 `.aoci/`（未接入认知层）、`aoci` 二进制不可用。
+> 这两条是"没这个能力"，不是"认知没对齐"。
+
+---
+
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
