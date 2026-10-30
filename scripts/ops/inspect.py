@@ -549,8 +549,18 @@ def main():
         issues.append(("🔴", f"[语料] 接力服务 pool-phase: {svc.get('pool-phase')}"))
     if pool.get("catalog_remaining") and not pool.get("catalog_fetched_1h"):
         _sm = pool.get("catalog_stale_min")
-        if isinstance(_sm, int) and 60 <= _sm <= 120:
-            issues.append(("🟡", f"[语料] C2 近 1 小时零进展 (上次 {_sm} 分钟前)"))
+        # 2026-10-30 (owner 批"1、2、3都做"): **只在当前阶段是 C2 腿时才判**。
+        #   阶段映射 (_STAGE_NAME, ops_check L1585): 1=C2 体量回填 / 3=C2' 新行体检
+        #   —— 只有这两个阶段真正推进 C2 体检。2/4/5/6 本来就不跑 C2,
+        #   "零进展"是**轮转的必然结果**, 不是停滞。
+        #   旧判据不看阶段 ⇒ 阶段5(P2 深池)一跑就常驻假警 —— 实测 10-30 报"上次 68 分钟前"
+        #   时正是阶段5, 而 C2 只剩 99 行待补, 根本没停滞。
+        #   (报告自己的对照注释里就写着「C2 不在跑时该口径严重高估」, 判据没跟上。)
+        #   阶段读不到(None)时也不报 —— 宁可交给别的腿兜底, 不要常驻假警。
+        _st = pool.get("stage")
+        if isinstance(_sm, int) and 60 <= _sm <= 120 and _st in (1, 3):
+            issues.append(("🟡", f"[语料] C2 近 1 小时零进展 (上次 {_sm} 分钟前, "
+                                 f"当前阶段{_st} {pool.get('stage_name', '')})"))
     # P3-a (2026-09-18): 阶段2 (C6 分带腿) 的**收尾归因** —— ops_check 一直在采
     #   OUT["catalog_c6"], 但报告里**没有任何一处渲染或告警** (只躺在 JSON 里 =
     #   采了没人看)。现在把它的判级进异常汇总, 明细在接力段渲染。

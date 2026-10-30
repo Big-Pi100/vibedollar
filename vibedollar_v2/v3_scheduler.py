@@ -1034,6 +1034,25 @@ def scheduler_loop():
     last_heat = 0.0             # 帖子热度刷新 (2026-10-18 方案 B)
     pipe_interval = PIPELINE_INTERVAL_BASE
     while True:
+        # 2026-10-30 (owner 批"1、2、3都做"): 负载自适应**每轮都看**, 不再只在 pipeline 跑完时看。
+        #   旧写法把它放在 `if now - last_pipeline >= pipe_interval` 块内 ⇒ 负载高时延长到
+        #   120min 后, 即使几分钟后负载就降下来, 也要**等满整个周期、下一轮 pipeline 跑完**
+        #   才可能恢复。实测 10-30: 09:42 延到 120min, 到 19:05 负载已 0.72 却仍是 120min
+        #   周期 —— 当天连续 5 轮 (17:44/15:43/13:43/11:42/09:42) 全按 2h 跑。
+        #   现挪到主循环 (≈60s/轮): 延长仍要 > LOAD_HIGH, 恢复仍要 < LOAD_LOW,
+        #   两阈值之间保持现状 ⇒ 天然滞后, 不会在临界点抖动。
+        try:
+            _la = _loadavg_1min()
+            if _la > LOAD_HIGH and pipe_interval < PIPELINE_INTERVAL_MAX:
+                pipe_interval = min(pipe_interval * 2, PIPELINE_INTERVAL_MAX)
+                print(f"[v3-scheduler] 负载 {_la:.2f} > {LOAD_HIGH} — "
+                      f"pipeline 间隔延长至 {pipe_interval // 60}min")
+            elif _la < LOAD_LOW and pipe_interval > PIPELINE_INTERVAL_BASE:
+                pipe_interval = PIPELINE_INTERVAL_BASE
+                print(f"[v3-scheduler] 负载 {_la:.2f} < {LOAD_LOW} — "
+                      f"pipeline 恢复 {PIPELINE_INTERVAL_BASE // 60}min")
+        except Exception:  # noqa: BLE001 — 负载读取失败绝不能影响主循环
+            pass
         # 1. sub 拉取 (60s) — 汇总 + 每 sub 明细
         try:
             from vibedollar_v2.pipeline import sub_pull
@@ -1227,19 +1246,9 @@ def scheduler_loop():
             # 函数保留可手动调 (word_optimizer.retire_zero_hit)。
             # _run_zero_hit_retire()
             last_pipeline = now
-            # 3d. 负载自适应 (2026-09-07): 轮后读 loadavg — 忙则延长下轮
-            # 间隔 (×2 封顶 2h), 闲则恢复 30min。2 核 VPS: 30min 轮 ~32s
-            # 占 11%, 余量大; loadavg > 2.5 (125%) 说明系统忙 (可能其他
-            # 任务/拉帖高峰) — 匹配轮让路; < 1.0 恢复。插队单跑不受门控。
-            _la = _loadavg_1min()
-            if _la > LOAD_HIGH and pipe_interval < PIPELINE_INTERVAL_MAX:
-                pipe_interval = min(pipe_interval * 2, PIPELINE_INTERVAL_MAX)
-                print(f"[v3-scheduler] 负载 {_la:.2f} > {LOAD_HIGH} — "
-                      f"pipeline 间隔延长至 {pipe_interval // 60}min")
-            elif _la < LOAD_LOW and pipe_interval > PIPELINE_INTERVAL_BASE:
-                pipe_interval = PIPELINE_INTERVAL_BASE
-                print(f"[v3-scheduler] 负载 {_la:.2f} < {LOAD_LOW} — "
-                      f"pipeline 恢复 {PIPELINE_INTERVAL_BASE // 60}min")
+            # 3d. 负载自适应 —— 2026-10-30 已**挪到主循环开头** (每轮 ≈60s 判一次)。
+            #   原位置在这里 (pipeline 跑完才判), 导致恢复滞后最多一个完整周期 (2h)。
+            #   阈值语义不变: > LOAD_HIGH 延长 ×2 (封顶 PIPELINE_INTERVAL_MAX), < LOAD_LOW 恢复基础值。
         # 3e. 触达发现 (6h) — 2026-09-23 (owner: "要"): 原本只在 daily 段跑 → 实际每天一次,
         #   与文档"每 6 小时按用户名发现"不符。单独排期; 发现游标只由发现腿推进 (§3.15)。
         if now - last_monitor >= MONITOR_INTERVAL:

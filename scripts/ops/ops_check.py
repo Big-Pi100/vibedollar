@@ -647,8 +647,16 @@ try:
     # 保留则恒 🔴"无记录"误报)。
     # 2026-09-24: 新增 tick —— v3-backend 的**独立守护线程**每 60s 写, 与"这一轮在干什么"
     #   无关 (见 v3_scheduler._heartbeat_tick)。预期间隔 60s, 容忍 5 分钟。
-    _EXPECT = {"tick": 300, "pull": 600, "pull_sub": 900, "pipeline": 2700,
-              "guard": 2700, "daily": 93600}  # 预期间隔秒
+    # 2026-10-30 (owner 批"1、2、3都做"): pipeline/guard 的间隔是**自适应**的 ——
+    #   基础 PIPELINE_INTERVAL=1800, 负载 loadavg>2.5 时 ×2 延长, 封顶
+    #   PIPELINE_INTERVAL_MAX=7200 (见 v3_scheduler.py L104-105)。
+    #   旧值 2700(45min) **比封顶还短** ⇒ 只要负载触发延长就必报 🟡。
+    #   实测 10-30: 从 09:42 起连续 5 轮都是 120min 间隔 (17:44/15:43/13:43/11:42/09:42),
+    #   每轮都被这条判据打成"超 60min 未跑" —— 纯误报, 还掩盖了真正的停摆。
+    #   现取 8100 = 7200 封顶 + 900 容忍 (相当于放宽到 2h15m)。
+    #   ⚠️ guard 与 pipeline 在 v3_scheduler 的**同一个 if 块内**, 必然同频, 同步放宽。
+    _EXPECT = {"tick": 300, "pull": 600, "pull_sub": 900,
+               "pipeline": 8100, "guard": 8100, "daily": 93600}  # 预期间隔秒
     # (pull_sub 批量自适应周期可达 ~15min; 其余 1.5× 常规周期)
     _now_epoch = time.time()
     _now_str = time.strftime("%Y-%m-%d %H:%M:%S")
