@@ -21,6 +21,27 @@ aoci_maintain  →  aoci_update_entry（整批）  →  verify + check + guide
 > 跳过条件（不拦 push）：仓库没有 `.aoci/`（未接入认知层）、`aoci` 二进制不可用。
 > 这两条是"没这个能力"，不是"认知没对齐"。
 
+## ⚠️ 仓库绑定：本机 `aoci` MCP 指向 `E:/CoEvo`，**不是本仓库**
+
+`mcp__aoci__*` 这套工具在本机绑定的是 **CoEvo**（`aoci mcp --repo E:/CoEvo`）。
+在 vibedollar 里调它 —— **读写的都是 CoEvo 的认知层**。
+
+2026-10-30 差点出事：我在 vibedollar 调了 `mcp__aoci__aoci_maintain`，
+返回 `runtime_repository_root: "E:/CoEvo"`、drift 全是 `app/lib/...`。
+那次是**CoEvo 自己 `blocked`、候选为空**才没写成 —— 是运气，不是设计。
+如果它当时 aligned 且有候选，条目就会被写进 CoEvo（`update-entry` 只校验
+`path + entry + 该文件 sha256`，根本不看仓库）。
+
+⇒ **本仓库的 AOCI 收口一律走 CLI 显式 `--repo`，不要用 `mcp__aoci__*`**：
+
+```bash
+aoci --repo E:/vibedollar check --json
+aoci --repo E:/vibedollar update-entry --path <相对路径> --entry '<整行条目>' --source-sha256 <该文件 sha256>
+aoci --repo E:/vibedollar remove-entry --path 'code:<旧路径>'
+aoci --repo E:/vibedollar verify && aoci --repo E:/vibedollar check
+aoci --repo E:/vibedollar index agent guide --agent claude
+```
+
 ---
 
 <!-- gitnexus:start -->
