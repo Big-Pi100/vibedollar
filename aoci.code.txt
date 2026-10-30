@@ -18,7 +18,7 @@ sync_nav.py[OV6T]: F:把站点头部导航从单一真值源同步到各页面 |
 vibedollar.nginx.conf[FI7T]: F:**已废弃的旧副本** nginx 配置（2026-09-11 起） | R:- | A:- | S:唯一真值在 site/deploy/vibedollar.nginx.conf —— 本文件已与生产长期不一致（缺 try_files .html、/ops/ 反代、JS 缓存块与 301 收敛）；改配置改真源，本文件仅供回溯
 
 ===E:/vibedollar/.github/workflows/===
-deploy.yml[OV8S]: F:站点自动部署: push 命中 paths 时重生成 site/、rsync 到 VPS、推送 IndexNow | R:code:pipeline/geo_site_generator.py,code:scripts/gen_blog_index.py,code:scripts/gen_sitemap.py,code:scripts/push_indexnow.py | A:paths: knowledge/** site/** scripts/ops/** | S:rsync 只在生成成功后执行(靠步骤顺序保证); Nginx 对 HTML/txt/xml 是 60s 短缓存, 部署后 1 分钟内自动生效, 不需要 purge
+deploy.yml[OV8S]: F:站点自动部署: push 命中 paths 时重生成 site/、rsync 到 VPS、推送 IndexNow | R:code:pipeline/geo_site_generator.py,code:scripts/gen_blog_index.py,code:scripts/gen_sitemap.py,code:scripts/push_indexnow.py | A:paths: knowledge/** site/** scripts/ops/** | S:rsync 只在生成成功后执行(靠步骤顺序保证); Nginx 对 HTML/txt/xml 是 60s 短缓存, 部署后 1 分钟内生效, 不需要 purge; **2026-10-30 起改走 self-hosted runner**(运维机, 标签 vibedollar-ops) —— GitHub 托管 9-29 起因账单停摆(作业未启动), 站点月余未更新, 且不耗 GitHub 分钟; 下发清单仅 8 个文件, ops 里只有 fetch_inbound/export_runlog
 secret-scan.yml[OQ8T]: F:明文凭据入库拦截: git grep 工作区, 命中 token/私钥/内嵌 DSN 即 fail | R:- | A:push/pull_request/workflow_dispatch | S:规则文本本身不能自命中 —— DSN 规则的 scheme 写成字符类而非字面量; 独立 workflow, 不阻塞 deploy
 
 ===E:/vibedollar/deploy/===

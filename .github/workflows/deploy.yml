@@ -32,7 +32,15 @@ on:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # 2026-10-30: **改走 self-hosted runner**（运维机 43.160.194.26，标签 vibedollar-ops）。
+    #   起因: GitHub 托管 runner 从 2026-09-29 03:29 起全部 failure ——
+    #   "recent account payments have failed or your spending limit needs to be increased"，
+    #   作业根本没启动 ⇒ **站点整整一个月没更新**（线上首页仍带 10-21 已清掉的 3 处 em dash）。
+    #   self-hosted runner **不消耗 GitHub 分钟**，私有仓库也免费，无需改仓库可见性。
+    #   选运维机而非业务机: 业务机已在跑 P2 采集（loadavg 峰值 3.14），且沿用"业务机采集 /
+    #   运维机治理"的故障域隔离原则。
+    #   ⚠️ 运维机需保持在线；runner 以 systemd 服务运行（actions.runner.Big-Pi100-vibedollar.vibedollar-ops）。
+    runs-on: [self-hosted, vibedollar-ops]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

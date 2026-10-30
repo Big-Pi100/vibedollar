@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-10-19T05:43:07Z",
-  "updated_at": "2026-10-30T11:19:07Z",
+  "updated_at": "2026-10-30T11:35:10Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -11,9 +11,9 @@
     },
     ".github/workflows/deploy.yml": {
       "role": "index",
-      "sha256": "bd28be4e4f32ea56da85c0849938067482a464d7b445ce9ea7c7c4df6ab8bdd5",
-      "size": 11423,
-      "normalized_sha256": "c844fef157b6ac03f4dc38444f03cd64bc4ce9f02a2c23d5c0360355cd79a313"
+      "sha256": "29cfa4acfbc6d2d66ea9aee1bd5cad62bb4a4f69b309c6189467e3f52ee42cb9",
+      "size": 12272,
+      "normalized_sha256": "4152e210a7b94f30e60d8bc4b46eca81e9202d85d0cbf2770cb018b34adc2aa4"
     },
     ".github/workflows/secret-scan.yml": {
       "role": "index",
@@ -59,9 +59,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "e446e512e1c6606c201fa93b7606b9049b16f25f6e3a219c12bcf021b3c88dc8",
-      "size": 35770,
-      "normalized_sha256": "e446e512e1c6606c201fa93b7606b9049b16f25f6e3a219c12bcf021b3c88dc8"
+      "sha256": "fc26e5ed76b6c30fdd697df37d71aff0f0256f847d7dc61aa10260f8be8bb621",
+      "size": 36025,
+      "normalized_sha256": "fc26e5ed76b6c30fdd697df37d71aff0f0256f847d7dc61aa10260f8be8bb621"
     },
     "aoci.meta.txt": {
       "role": "index",
