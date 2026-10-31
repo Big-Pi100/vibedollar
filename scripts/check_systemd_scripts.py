@@ -241,13 +241,64 @@ def cmd_check(prefix: str = "") -> int:
     return 1 if (drift or missing or noexec) else 0
 
 
+def cmd_sync_remote() -> int:
+    """刷新清单并下发到业务机（2026-10-31 加）。
+
+    起因: 2026-10-30 手工 gzip/scp 传了 v3_scheduler.py 和 ops_check.py, 既没刷新清单
+    也没下发 —— 巡检拿**业务机的旧清单**比对线上新文件, 报了 2 个根本不存在的漂移
+    (线上/仓库/本地清单三方 md5 其实完全一致)。
+
+    同类问题已经第四次:
+      10-21 清单 md5 与仓库不一致
+      10-30 改了 ops_check.py 没 --update（被 pre-push 第 10 项拦下）
+      10-30 清单刷新了但没下发（同一天两次）
+      10-31 巡检报出假漂移
+
+    所以把「--update + 下发业务机 + 对端 --check 验证」合成一条:
+      改完任何受 systemd/cron 执行的脚本 → 跑 --sync-remote 即可。
+    """
+    import gzip as _gz
+    import subprocess
+
+    rc = cmd_update()
+    if rc:
+        return rc
+
+    src = os.path.join(REPO, "scripts", "systemd-scripts.json")
+    remote = os.environ.get("VIBEDOLLAR_SSH_ALIAS", "vibedollar")
+    target = "/opt/vibedollar/scripts/systemd-scripts.json"
+    try:
+        payload = _gz.compress(open(src, "rb").read())
+        r = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", remote,
+             f"gunzip > /tmp/_sys_manifest.json && sudo cp /tmp/_sys_manifest.json {target} && "
+             f"cd /opt/vibedollar && python3 scripts/check_systemd_scripts.py --check"],
+            input=payload, capture_output=True, timeout=180)
+        out = (r.stdout or b"").decode("utf-8", "replace").strip()
+        err = (r.stderr or b"").decode("utf-8", "replace").strip()
+        if out:
+            print(out)
+        if r.returncode != 0:
+            print(f"下发或对端校验失败 (rc={r.returncode}): {err[:300]}")
+            return r.returncode
+        print("清单已下发，并在业务机通过校验")
+        return 0
+    except Exception as e:  # noqa: BLE001
+        print(f"下发失败: {e}")
+        return 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="systemd/cron 脚本 ↔ 仓库一致性")
     ap.add_argument("--update", action="store_true", help="刷新清单 (仓库侧)")
     ap.add_argument("--check", action="store_true", help="比对线上 (业务机)")
+    ap.add_argument("--sync-remote", action="store_true",
+                    help="刷新清单并下发业务机 (改完受管脚本用这个, 而不是只 --update)")
     ap.add_argument("--list", action="store_true", help="打印清单")
     ap.add_argument("--prefix", default="", help="--check 的路径前缀 (本地自测用)")
     a = ap.parse_args()
+    if a.sync_remote:
+        return cmd_sync_remote()
     if a.update:
         return cmd_update()
     if a.check:

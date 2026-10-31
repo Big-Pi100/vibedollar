@@ -42,6 +42,25 @@ aoci --repo E:/vibedollar verify && aoci --repo E:/vibedollar check
 aoci --repo E:/vibedollar index agent guide --agent claude
 ```
 
+## 改受 systemd/cron 执行的脚本：用 `--sync-remote`，不要手工传
+
+`scripts/check_systemd_scripts.py` 维护着「线上脚本 ↔ 仓库」的 md5 清单。
+改完任何受 systemd/cron 执行的脚本（`v3_scheduler.py` / `mcp_server.py` / `ops_check.py` …）后：
+
+```bash
+python scripts/check_systemd_scripts.py --sync-remote
+```
+
+这一条命令做三件事：**刷新清单 → 下发业务机 → 在业务机跑 `--check` 验证**。
+
+**为什么必须用它**：手工 `gzip | ssh` 或 `scp` 传文件会漏掉清单同步。
+2026-10-21 / 10-30 / 10-31 **连续三次**踩这个坑，最后一次表现为巡检报
+「2 个漂移」—— 但线上、仓库、本地清单三方 md5 其实**完全一致**，
+纯粹是业务机上的清单还是旧的。省下 10 秒，换来半小时排查。
+
+⚠️ 本地跑 `--check` 会报「缺失 69 条」，这是**预期**（它用 `os.path.exists()` 查本机路径，
+Windows 上没有 `/opt/vibedollar/...`）。验证必须在对端机。
+
 ---
 
 <!-- gitnexus:start -->
