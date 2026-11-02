@@ -341,19 +341,31 @@ def main():
     now = time.time()
     # tick 是否新鲜 (决定"pull 慢"该判 🟡 还是 🔴) —— 先算, 供循环里用
     _tick_fresh = False
-    try:
-        _ti = hb.get("tick") or {}
-        if _ti.get("ts"):
-            _tick_fresh = ((now - time.mktime(time.strptime(_ti["ts"], "%Y-%m-%d %H:%M:%S"))) / 60) <= 5
-    except Exception:  # noqa: BLE001
-        _tick_fresh = False
+    # 2026-11-02 修: **优先用 ops_check 在采集时刻算好的 age_s**, 不要用 inspect 的 now 重算。
+    #   起因: 巡检一轮要 ~5 分钟 (ops_check 45s + SSH 取数 + 渲染 + 发邮件),
+    #   于是 `now(渲染时) - ts(采集时读到的 tick)` 必然 > 5min ——
+    #   实测 11-02 23:05 那份报告: tick=23:04:22 当时 age 仅 ~40s(完全正常),
+    #   但渲染在 23:09-23:10 才完成, 被判成「调度存活心跳停摆 5min 🔴」, **每轮必报**。
+    #   与 10-30 的 _EXPECT 误报同一病根: **判据的时间基准与数据源不同步**。
+    #   旧数据(无 age_s)仍回落到 ts 重算, 保证兼容。
+    def _age_min(info):
+        _s = info.get("age_s")
+        if isinstance(_s, (int, float)):
+            return _s / 60.0
+        try:
+            return (now - time.mktime(time.strptime(info["ts"], "%Y-%m-%d %H:%M:%S"))) / 60
+        except Exception:  # noqa: BLE001
+            return None
+
+    _ti = hb.get("tick") or {}
+    _ta = _age_min(_ti) if _ti.get("ts") else None
+    _tick_fresh = (_ta is not None and _ta <= 5)
     for evt, info in hb.items():
         if not info:
             issues.append(("🟡", f"{evt} 无记录"))
             continue
-        try:
-            age = (now - time.mktime(time.strptime(info["ts"], "%Y-%m-%d %H:%M:%S"))) / 60
-        except Exception:
+        age = _age_min(info)
+        if age is None:
             continue
         # 2026-09-08 (巡检改进): 判据重构 — 旧 pull_sub age>15min → 🔴 在
         # 无到期 sub/24h 周期时合法静默数小时必误报; 而真摄入停滞 (到期
