@@ -200,7 +200,7 @@ marketing_flow 只编排营销侧（2026-09-02 现况——默认 all 跑 3/4/5/
     ——access.log 页面级——与基线对比）
   mkt_check（营销 10 项——全链节点: 案例库/轨道 cold·hot·comp/sent 未评/
     草稿-审批-发送/积压/配额/知识库增量）
-  inspect（运维机——渲染 → QQ 邮件 690861018@qq.com——🔴 严重/🟡 注意）
+  inspect（运维机——渲染 → QQ 邮件 redacted@qq.com——🔴 严重/🟡 注意）
 ```
 
 ### 2.6 人工工作台（Bd 控制台——/ops/）

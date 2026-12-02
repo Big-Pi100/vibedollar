@@ -63,7 +63,7 @@ scripts/backfill_case_url.py:
 🔒 用户定调 (2026-08-29, Truebase 移除时): 
    "以后无法通过信息源-官网获得邮箱的不再通过其他方式弥补, 直接过滤掉"
    → legacy-guess 猜域名路径已从 email_screen_cases.py 彻底删除
-   → 不找创始人 / 不用推断格式 (如 w@truebase.io) / 不人工弥补
+   → 不找创始人 / 不用推断格式 (如 redacted@truebase.io) / 不人工弥补
 红线: 宁缺毋错——猜域名产生的"看似有效实为错配"邮箱,
       比没有邮箱更危险 (发错公司 = 信誉损伤)
 ```
@@ -74,7 +74,7 @@ scripts/backfill_case_url.py:
 ✅ 事实: 订阅描述 (AI sales prospecting) + 候选 169 全对 → 对的是 truebase.io
 ❌ 邮箱错: inquire@truebase.com 属于认知科学公司 (Truth 符号系统)
 🔒 用户定调 (2026-08-29): Truebase 直接移除——
-   truebase.io 无公开销售邮箱 → 不找创始人/不用推断格式 (w@truebase.io)
+   truebase.io 无公开销售邮箱 → 不找创始人/不用推断格式 (redacted@truebase.io)
    /不走表单/不走 InMail——信息源-官网拿不到邮箱 = 直接过滤
 ✅ 移除落地 (fef3efd):
    - W2 草稿 Email 1 删除 (错配教训归档)

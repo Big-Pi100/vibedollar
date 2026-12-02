@@ -96,7 +96,7 @@ SEO 风险: 483 篇模板化重复 → Google Helpful Content 判"低质内容�
    （Postiz/Hookle/Publer/Sprout 初筛）
 ② 冷门: 刚发布/小规模（SchedPilot 2026-05 发布 2 upvotes / Posthive
    无活跃订阅 / SocialCal 捷克独立创始人）
-③ 找邮箱: 官网/创始人公开邮箱（GitHub 提交验证——nexxel@postiz.com 等）
+③ 找邮箱: 官网/创始人公开邮箱（GitHub 提交验证——redacted@postiz.com 等）
 ④ 订阅: vibe_subscribe → 管线积累 Reddit 候选
 ⑤ 双轨: track_type = seo（热门）/ outreach（冷门——人工判断 MRR/规模）
 ```

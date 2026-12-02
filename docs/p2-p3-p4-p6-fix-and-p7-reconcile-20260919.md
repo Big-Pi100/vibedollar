@@ -53,7 +53,7 @@
 
 Top sub: smallbusiness 515 / RoverPetSitting 135 / sweatystartup 22 / SaaS 7 /
 SideProject 7 / Entrepreneur 6 / microsaas 5 / webdev 4 …
-全部属于**一个** api_key (owner 客户账号 690861018@qq.com)。
+全部属于**一个** api_key (owner 客户账号 redacted@qq.com)。
 
 > 注: 571 条 ② 为空是因为该 sub 的 bot 样板作者就是 AutoModerator (被 ① 先命中);
 > ③ 的 572 条里有 514 条是同一个 AutoModerator 样板正文 (被 ① 更高优先级命中),
@@ -295,7 +295,7 @@ FROM credit_logs WHERE api_key IN (
 
 ---
 
-## 6. 真实 MCP 验收 (线上端点, owner 客户账号 690861018@qq.com / tier=pro)
+## 6. 真实 MCP 验收 (线上端点, owner 客户账号 redacted@qq.com / tier=pro)
 
 协议: initialize → 带 mcp-session-id → tools/call; 原始响应落盘 (r1..r8)。
 

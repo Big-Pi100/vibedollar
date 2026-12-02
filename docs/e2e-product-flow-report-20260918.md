@@ -2,7 +2,7 @@
 
 - 日期: 2026-09-18 (UTC) / 2026-09-19 (业务机本地 CST)
 - 执行方式: **真实线上 MCP 端点** `https://mcp.vibedollar.net/mcp`(initialize + `Accept: text/event-stream` + `mcp-session-id` + `tools/call`)
-- 账号: owner 自己的 **customer** 账号 `690861018@qq.com`(tier=pro,key `vibedollar_198db56…822d`)
+- 账号: owner 自己的 **customer** 账号 `redacted@qq.com`(tier=pro,key `vibedollar_198db56…822d`)
   - 未使用营销账号(is_marketing=1)、未新建临时 key(按 owner 中途更正口径)
 - 业务机: `ssh vibedollar`,DSN 取 `/opt/vibedollar/.env: VIBEDOLLAR_PG_DSN`
 - 计费基线: credit_usd **0**,credit_cny **1.36**,billing_currency 空(结算币种回落钱包 -> CNY)

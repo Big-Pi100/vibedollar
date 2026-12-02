@@ -72,7 +72,7 @@
 ```
 每小时巡检: ✅ 已创建并生效（automation-1787247065675）
   检查: 服务状态 / 调度心跳 / 数据健康 / LLM 成本 / 系统资源
-  报告: 邮件 → 690861018@qq.com + 本地存档 docs/reports/
+  报告: 邮件 → redacted@qq.com + 本地存档 docs/reports/
   上一轮捕获: K1（daily 断链）+ K2（FTS 单引号）→ 已修复部署
 ```
 

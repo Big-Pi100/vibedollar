@@ -143,7 +143,7 @@
 
 ## 10. 账户页文案核对 (owner 2026-09-12 问「这内容对吗」)
 
-**被核账号**：`vibedollar_cfbd87…`（`mr.bigpi@foxmail.com`，`account_kind=test`）——
+**被核账号**：`vibedollar_cfbd87…`（`redacted@foxmail.com`，`account_kind=test`）——
 owner 给出的截图账号。逐项对着 `billing.TIER_LIMITS` 与**线上库实测**核：
 
 | 账户页显示 | 实测/口径 | 判定 |

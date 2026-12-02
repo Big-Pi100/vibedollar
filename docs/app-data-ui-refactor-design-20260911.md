@@ -612,7 +612,7 @@ sessionStorage → **关标签/换设备/换浏览器 = 昨天领的帖子在 ap
 
 ```
 全库 status='sent' 共 129 条 —— claimed_by 分布: agent 129 | web 0 （历史累计 web = 0）
-owner 账号 (690861018@qq.com): sub366 5 条 (09-09 18:24), sub367 1 条 (09-11 00:24), 全是 agent
+owner 账号 (redacted@qq.com): sub366 5 条 (09-09 18:24), sub367 1 条 (09-11 00:24), 全是 agent
 ```
 
 所以**app 那条路也取不回**：人点「领取一批」找不到 web pending，就会去领新货（真计费），

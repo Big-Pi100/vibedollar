@@ -86,6 +86,9 @@ payment/.test_token
 publish/workbuddy-dist/
 publish/assets/Flat_vector_*.png
 
+# 小红书 RED Skill 上架：候选包产物不入库（2026-11-02）
+publish/redskill-dist/
+
 # 测试临时目录（2026-10-19 清理）
 # 来源: tests/test_c6_locked_band.py / test_pool_phase_flags.py 用
 #   tempfile.mkdtemp(dir=_ROOT, prefix=...) 在仓库根建目录, 失败路径会跳过清理 ——

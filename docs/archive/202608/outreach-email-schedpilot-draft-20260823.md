@@ -1,7 +1,7 @@
 # SchedPilot 敲门砖邮件（草稿, 待用户确认）
 > **状态**: 历史（已发送）
 
-> 收件人: admin@schedpilot.com / andreisaioc@gmail.com（Andrei Saioc）
+> 收件人: admin@schedpilot.com / redacted@gmail.com（Andrei Saioc）
 > 发件: hello@vibedollar.net（Resend）
 > 原则: 价值先行——"我们这里有你的客户"（不是推销）
 > 红线: 方法论零泄露; 真实候选帖引用; 全个性化
@@ -40,7 +40,7 @@ vibedollar — find the customers who are already looking for you
 ## 状态: ✅ 已发送 (2026-08-23 13:38)
 
 - 收件: admin@schedpilot.com (id 587af05d) ✅
-- 收件: andreisaioc@gmail.com (id 77b45093) ✅
+- 收件: redacted@gmail.com (id 77b45093) ✅
 - 报告链接: https://vibedollar.net/blog/schedpilot-reddit-demand/（已发布）
 - 文案 v2 过 AI 味检测（humanizer 原则）✅
 - 每周预算: 2/5 封（余 3）

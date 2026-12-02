@@ -52,7 +52,7 @@
 ${VIBEDOLLAR_PG_DSN:?}；测试库走 VIBEDOLLAR_TEST_DSN，未给时由主 DSN 换库名推导（handoff-20260915-rev2-delta.md:69-70）。
 
 ### 2.2 API key 轮换（2026-09-11，同日两次）
-- 对象：690861018@qq.com —— **唯一一把在仓库历史里明文出现过的生效 key**（security-api-key-rotation-20260911.md:37）。
+- 对象：redacted@qq.com —— **唯一一把在仓库历史里明文出现过的生效 key**（security-api-key-rotation-20260911.md:37）。
 - 【实测现状】第一次（约 02:0x）：单事务内把 **13 张表** 里该账号的 api_key 全部改写为新值，**合计 13,131 行**：api_keys 1 / credit_logs 1 / subscriptions 1 / job_queue 3 / lead_pool 11,569 / product_subs 10 / delivered_log 450 / notification_log 0 / feedback_trust 1 / optimize_log 31 / optimize_events 6 / scoring_feedback 1,058 / sub_optimize_log 0（security-api-key-rotation-20260911.md:41-58）。
 - 【实测现状】全库备份 /opt/vibedollar-ops/backups/pg_vibedollar_before_key_rotation_20260911_020234.dump（355 MB）+ 回滚脚本 ROLLBACK_key_rotation_20260911_020234.sql（逐表 new → old 反向 UPDATE；含新旧两把 key 明文，故 root:root 600）（security-api-key-rotation-20260911.md:39-40）。
 - 【实测现状】重启 mcp-server.service（清掉进程内 5 分钟 _RATE_TIER_CACHE）（security-api-key-rotation-20260911.md:60）。
@@ -189,7 +189,7 @@ default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; 
 | P2-8 微信订单轮询无鉴权 | 设计取舍：VD + 20 位 hex（128-bit 熵）不可枚举；仅回状态/tier | review-status-20260911.md:41 |
 | P3 验证码 6 位 | 可接受：per-email 限速 + 5 次失败锁 15 分钟 | review-status-20260911.md:42 |
 | P2-9 credit_logs 审计缺口 | 仍未回填：13 个 pre-v1.3 key 的 $1 初始额度无流水，余额无法从流水对账（低优先，需确认口径） | review-status-20260911.md:56 |
-| P2-11 邮件 From 两端不一致 | 维持现状：境外 MAIL_FROM=vibedollar（实际由国内代理决定）vs 国内 SMTP_USER=mr.bigpi100@qq.com；功能正常 | review-status-20260911.md:58 |
+| P2-11 邮件 From 两端不一致 | 维持现状：境外 MAIL_FROM=vibedollar（实际由国内代理决定）vs 国内 SMTP_USER=redacted@qq.com；功能正常 | review-status-20260911.md:58 |
 | P1-6 / P1-4 / P1-5（支付） | 已解决：GET /creem/checkout 明文 key 已下线（405）；add_credit 有 MAX_CREDIT_AMOUNT_USD=200 / CNY=1000；set_tier 文档明确「只升不降」 | review-status-20260911.md:71-73 |
 | P1-3（支付）残留 | internal_api.set_tier 的 period_end 仍是本地 now + 1 个月，不采用 Creem 报文里的 current_period_end（事件表已存该字段）；若将来上架年付或按比例周期需改 | review-status-20260911.md:70 |
 | P2-1/2/3（支付） | **未复核**：回调时间戳新鲜度、Wechatpay-Serial 校验、轮询未核对金额 —— 三条都是纵深防御项 | review-status-20260911.md:74 |

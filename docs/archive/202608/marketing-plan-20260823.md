@@ -134,7 +134,7 @@ SEO 轨:
      脚本: /opt/vibedollar/scripts/outreach_mail.py（send() 封装）
      测试: hello@vibedollar.net 发信 + 收件转发均成功 ✅
    收件: Cloudflare Email Routing（hello@vibedollar.net → 转发
-     mr.bigpi100@qq.com）+ R35 自动收取（2026-08-27: QQ IMAP
+     redacted@qq.com）+ R35 自动收取（2026-08-27: QQ IMAP
      每 5min 轮询 → inbound_mail 入库——回复自动化——agent 主动
      监控——无需人工转发）
    key: RESEND_API_KEY 存生产 .env（不进 git）

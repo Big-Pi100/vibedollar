@@ -169,7 +169,7 @@ v4 研究定稿（短版证据开场——2 子代理 + cognlay/hunter 交叉验
 |---|---|---|
 | truebase.io 官网首页 /contact | 仅联系表单（无邮箱字面量; 占位 you@company.com）| — |
 | truebase.io /privacy | 唯一公开邮箱 **legal@truebase.io**（法律用——不宜发敲门砖）| 高（官网自证）|
-| Prospeo (prospeo.io/c/truebase) | 公司邮箱域 truebase.io; 格式推断 **{first initial}@truebase.io**（示例 j@truebase.io, 声称 100%）→ 即 **w@truebase.io**; 实际邮箱脱敏 | **中低——推断格式, 未验证, 可能退信** |
+| Prospeo (prospeo.io/c/truebase) | 公司邮箱域 truebase.io; 格式推断 **{first initial}@truebase.io**（示例 redacted@truebase.io, 声称 100%）→ 即 **redacted@truebase.io**; 实际邮箱脱敏 | **中低——推断格式, 未验证, 可能退信** |
 | The Org (theorg.com/org/truebase) | 仅职位信息（Founder & CEO）, 无邮箱 | — |
 | Crunchbase / aiHit / hunter.io / iVoox / me.sh / Apple Podcasts | 均无公开邮箱（登录墙或未披露）| — |
 | GitHub | paul-go/Truth 是 truebase.com 的——已排除, 不混 | — |
@@ -179,7 +179,7 @@ v4 研究定稿（短版证据开场——2 子代理 + cognlay/hunter 交叉验
 2. **LinkedIn InMail**: 公司页 linkedin.com/company/truebase/; 创始人 Wissam Tabbara 个人页
    （me.sh 汇总页可见, 个人 URL 未公开抓取到）
 3. **X/Twitter**: @truebaseio（公开 DM）
-4. 若后续必须用邮箱: 唯一可试候选 `w@truebase.io`（prospeo 格式推断）——
+4. 若后续必须用邮箱: 唯一可试候选 `redacted@truebase.io`（prospeo 格式推断）——
    **但属推断未验证, 发送前需过 outreach_mail.py 同名校验（域名 truebase.io ✓ 会放行）,
    风险是退信; 建议优先表单/InMail**
 
@@ -187,6 +187,6 @@ v4 研究定稿（短版证据开场——2 子代理 + cognlay/hunter 交叉验
 - W2 只发 **Netcore Cloud**（delight@netcorecloud.com —— 官网公开, 域名与
   netcorecloud.com 一致, 过校验）→ 本周 1/5 封。
 - **Truebase 移除（2026-08-29 用户定调）**: 不再寻找/弥补——信息源-官网
-  拿不到邮箱的产品直接过滤。上述替代路径（表单/InMail/w@truebase.io
+  拿不到邮箱的产品直接过滤。上述替代路径（表单/InMail/redacted@truebase.io
   推断）**全部废弃**, 不做人工弥补。规则已固化进 email_screen_cases.py
   （移除 legacy-guess 猜域名路径——官网拿不到就 SKIP）。

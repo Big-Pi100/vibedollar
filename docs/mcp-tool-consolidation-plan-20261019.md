@@ -567,7 +567,7 @@ AND COALESCE(track_type, 'outreach') = 'outreach'
 |---|--:|---|
 | `test` | 19 | 显式测试邮箱 |
 | `internal` | 12 | 营销/内部账号 |
-| `customer` | 4 | **实际是自己人**，不是外部客户：`690861018@qq.com`（巡检报告收件邮箱）/ `baixu1986@qq.com` / `jueling100@126.com` / `duanshuyong0@qq.com` |
+| `customer` | 4 | **实际是自己人**，不是外部客户：`redacted@qq.com`（巡检报告收件邮箱）/ `redacted@qq.com` / `redacted@126.com` / `redacted@qq.com` |
 
 `account_kind` 的判定规则是"除 internal/test 外一律算 customer"，所以这 4 个只是
 **没被自动识别成测试账号**。**没有陌生客户在用养号** → 不需要用户通知与宽限期。

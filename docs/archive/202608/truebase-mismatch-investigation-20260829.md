@@ -92,11 +92,11 @@ L4 抓错邮箱: inquire@truebase.com（认知科学公司——与订阅描述�
 ⚠️ truebase.io 公开邮箱仅 legal@truebase.io（法律用——不宜发敲门砖）
 ⚠️ Wissam Tabbara（truebase.io 创始人 & CEO）公开邮箱: 未找到
    已查: 官网 (首页/contact 仅表单+占位邮箱, /privacy 仅 legal@) / Prospeo
-   (格式推断 {first initial}@truebase.io → w@truebase.io, 未验证) / The Org /
+   (格式推断 {first initial}@truebase.io → redacted@truebase.io, 未验证) / The Org /
    Crunchbase / aiHit / hunter.io / iVoox / Apple Podcasts / me.sh
    调研详情: docs/marketing/outreach-w2-draft-20260829.md 文末 ⑤ 节
 🔒 用户定调 (fef3efd): 官网拿不到邮箱 → 直接过滤, 不找创始人/不用推断格式
-   (w@truebase.io)/不走表单/不走 InMail — Truebase 从 W2 移除, 只发 Netcore
+   (redacted@truebase.io)/不走表单/不走 InMail — Truebase 从 W2 移除, 只发 Netcore
 ```
 
 ### ⑥ VPS 全量回填（② 的部署）— 已完成 2026-08-29

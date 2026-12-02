@@ -1849,10 +1849,10 @@ checklist 管的是"下次新增时"。守卫是网，约定是路。
 **监控的两条路与实测边界（2026-09-25 查证，记下来免得再问）**
 - ① **声明式**：agent 发完调 `vibe_outreach_sent(delivered_id, comment_url)`（或 `confirm_by_link` 核对）→ 落 `outreach_comment_id` + `outreach_declared_at`；app 面板退场后 app 端不再有贴链接的入口。
 - ② **账号发现式（不需要任何链接）**：`v3_scheduler` → `monitor_step()` 每 6h（`run_log` 事件 `monitor`），按 profile 的 `reddit_username` 调档案 `/comments/search?author=`（Arctic Shift，**不是** Reddit 官方 `/user/about.json` —— 后者对我们 403）拉**增量**评论（游标 = 上次评论时间，只有发现腿能推进）。
-- **实测 1（能取到）**：`baixu1986@qq.com` / `u/Desperate_Suit_7624` 近 60 天拉到 **6 条**评论（AskReddit / NoStupidQuestions×2 / founder / buildinpublic / SaasDevelopers）。
+- **实测 1（能取到）**：`redacted@qq.com` / `u/Desperate_Suit_7624` 近 60 天拉到 **6 条**评论（AskReddit / NoStupidQuestions×2 / founder / buildinpublic / SaasDevelopers）。
 - **实测 2（匹配不上 = 事实而非 bug）**：这 6 条**没有一条**落在我们交付的帖里（buildinpublic 那条是 `t3_1wo7d41`，而该订阅交付的是 `t3_1u2f8fk`）⇒ `wrote=0`。账号发现只覆盖"他在**我们交付的帖**里评论"这一种情况。
 - **实测 3（覆盖率的真相）**：该账号 852 条交付里 **只有 2 条**登记了评论（`4301`/`4201`，且 `outreach_state=removed` —— 正是触发账号熔断的那 2 条）。剩下 848 条既没人贴链接、账号发现也没匹配上 ⇒ 效果列只能显示"未登记"。
-- **前提**：另一个客户 key（`690861018@qq.com`）**没填 `reddit_username`** ⇒ `discover_user` 直接 `skipped: no_username`，账号发现对它是关着的 —— 这就是"仅凭账号"的总开关。
+- **前提**：另一个客户 key（`redacted@qq.com`）**没填 `reddit_username`** ⇒ `discover_user` 直接 `skipped: no_username`，账号发现对它是关着的 —— 这就是"仅凭账号"的总开关。
 
 ### 3.43 部署要证「真在服务」；MCP 部署要**零中断**（2026-10-15）
 

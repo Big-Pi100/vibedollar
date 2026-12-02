@@ -894,8 +894,8 @@ owner 两问：① `kw_feedback` 与 `kw_backup` 功能是否重叠？② agent 
 
 | # | 根因 | 证据 |
 |---|---|---|
-| A | **`v3-backend.service` 缺 `EnvironmentFile=/opt/vibedollar/.env`** → 跑每日通知的进程环境里没有 `SMTP_*`/`MAIL_*` → `mailer` 返回 False（"未配置"），通知被跳过 | ①journal 近 14 天 **12 次** `mailer 未配置 (缺 SMTP_HOST/USER/PASS/MAIL_FROM), 跳过发送`（**2026-08-30 01:36 → 09-12 03:58**，每天一次），涉及 `baixu1986@qq.com`（8 次，真实客户）与 `vibe_b_line@test.com`（4 次）；②进程环境实测：`v3-backend` = **0** 个 SMTP/MAIL 变量，`mcp-server` = **7** 个；③unit 审计：`mcp-server`/`internal_api`/`ops-server`/`vibedollar-creem` 都有 `EnvironmentFile`，**只有 `v3-backend` 没有**（注册邮件从 mcp-server 发，所以那封能到） |
-| B | **owner 主账号 `690861018@qq.com` 的 `notify_leads = 0`** → 循环在检查候选数之前就 `continue` 跳过 | 该账号 sub371/sub367 各有 **5,100 / 1,133** 条未领取候选（门槛 100），本该收到；`vibe_set_notify` 是**唯一**写入方，而 **app 里没有这个开关**（全仓 `site/js` 无引用）→ 是 agent 侧调用关掉的 |
+| A | **`v3-backend.service` 缺 `EnvironmentFile=/opt/vibedollar/.env`** → 跑每日通知的进程环境里没有 `SMTP_*`/`MAIL_*` → `mailer` 返回 False（"未配置"），通知被跳过 | ①journal 近 14 天 **12 次** `mailer 未配置 (缺 SMTP_HOST/USER/PASS/MAIL_FROM), 跳过发送`（**2026-08-30 01:36 → 09-12 03:58**，每天一次），涉及 `redacted@qq.com`（8 次，真实客户）与 `vibe_b_line@test.com`（4 次）；②进程环境实测：`v3-backend` = **0** 个 SMTP/MAIL 变量，`mcp-server` = **7** 个；③unit 审计：`mcp-server`/`internal_api`/`ops-server`/`vibedollar-creem` 都有 `EnvironmentFile`，**只有 `v3-backend` 没有**（注册邮件从 mcp-server 发，所以那封能到） |
+| B | **owner 主账号 `redacted@qq.com` 的 `notify_leads = 0`** → 循环在检查候选数之前就 `continue` 跳过 | 该账号 sub371/sub367 各有 **5,100 / 1,133** 条未领取候选（门槛 100），本该收到；`vibe_set_notify` 是**唯一**写入方，而 **app 里没有这个开关**（全仓 `site/js` 无引用）→ 是 agent 侧调用关掉的 |
 
 **修复**：
 1. `v3-backend` 加 drop-in `/etc/systemd/system/v3-backend.service.d/10-env-file.conf`
@@ -909,7 +909,7 @@ owner 两问：① `kw_feedback` 与 `kw_backup` 功能是否重叠？② agent 
 - **裸环境发信**（`env -i`，最坏情况）：`_smtp_config` 靠 `.env` 兜底拿到完整配置，
   `send_mail(...) → True`（真发给 owner 邮箱作为验证信）；
 - **dry-run 通知链路**（把真发信函数打桩）：`{'sent': 2, 'skipped': 4, 'failed': 0}`，
-  应收到的是 `baixu1986@qq.com` 的 sub345(5,018)/sub355(5,076)；`notification_log` 在 dry-run 中
+  应收到的是 `redacted@qq.com` 的 sub345(5,018)/sub355(5,076)；`notification_log` 在 dry-run 中
   写入 2 行（证明写台账链路通），随后清理回 0；
 - 下次每日任务（03:00 前后）起真实发送；`v3-backend` 服务 active、日志无异常。
 
@@ -922,13 +922,13 @@ owner 两问：① `kw_feedback` 与 `kw_backup` 功能是否重叠？② agent 
 - ✅ **改为"每账号每天 1 封汇总"**（owner 定调）：`mailer.send_lead_digest(email, items)`
   把该账号当天达标的订阅汇总成一封（单订阅时沿用原文案）；`check_lead_notifications`
   的判重从"每订阅"改成**账号级**（`api_key + 当天`），记账仍每订阅一行保留明细。
-  实测：5 个达标订阅 → **2 封**（`baixu1986@qq.com` 2 订阅合 1 封、`690861018@qq.com` 3 订阅合 1 封）；
-- ⏳ 门槛 100 条不变：owner 的测试账号（`mr.bigpi100@qq.com`/`mr.bigpi@foxmail.com`）候选不足 100，
+  实测：5 个达标订阅 → **2 封**（`redacted@qq.com` 2 订阅合 1 封、`redacted@qq.com` 3 订阅合 1 封）；
+- ⏳ 门槛 100 条不变：owner 的测试账号（`redacted@qq.com`/`redacted@foxmail.com`）候选不足 100，
   修好后也收不到 —— 属预期，非 bug。
 
 **过程披露（2026-09-12 22:4x）**：部署汇总版时 `v3_scheduler.py` 首次上传被网络中断，导致
 "线上跑旧版(每订阅一封) + 我的 dry-run 打桩的是新函数名" → 旧版走了**真实发信**，**实际发出 5 封**
-（owner 3 封 + 客户 `baixu1986@qq.com` 2 封；均为该客户已 opt-in 的通知，本应在次日 03:00 发出，
+（owner 3 封 + 客户 `redacted@qq.com` 2 封；均为该客户已 opt-in 的通知，本应在次日 03:00 发出，
 只是提前且按订阅分开发）。随后重新上传并加"部署前断言线上模块存在 `send_lead_digest`"的护栏，
 再跑 dry-run 才是纯打桩（`sent=2 / subs=5`）。教训：**打桩名必须与线上实际被调用的函数一致，
 且部署要先校验文件到齐再执行**。

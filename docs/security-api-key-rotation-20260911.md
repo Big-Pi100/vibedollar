@@ -9,7 +9,7 @@
 
 | # | 位置 | 内容 | 是否生效 | 处置 |
 |---|---|---|---|---|
-| 1 | `scripts/live_smoke_wallets.py`(20f05eb 之前)、`docs/v22-sub-anchor-e2e-test-report-20260909.md`(0a8e002 之前) | 主理人生产 key `vibedollar_944c…`(690861018@qq.com, pro) | **是(轮换前)** | 已轮换,旧值失效 |
+| 1 | `scripts/live_smoke_wallets.py`(20f05eb 之前)、`docs/v22-sub-anchor-e2e-test-report-20260909.md`(0a8e002 之前) | 主理人生产 key `vibedollar_944c…`(redacted@qq.com, pro) | **是(轮换前)** | 已轮换,旧值失效 |
 | 2 | `scripts/qa_phase1.json`、`qa_phase2.json`、`qa_ssh.json`、`qa_ssh_raw.txt` | 4 个 QA key 明文(2026-09-05 计费 QA 产物) | 否 —— 已按前缀在 PG `api_keys` 反查,4 个都查不到(账号早已不存在),只会回 "Unknown API key" | 就地脱敏为 `vibedollar_REDACTED-20260911` |
 | 3 | `docs/review-pay.md`、`docs/review-sec.md` | `TEST_TOKEN=70fb1002…`(审计文档引用的支付测试 token) | 否 —— 生产 `/opt/vibedollar-pay/.env` 的 `PAY_TEST_TOKEN` 实测**为空**(功能禁用,见 §3) | 就地脱敏为 `TEST_TOKEN=<redacted-20260911>` |
 | 4 | 工作区根目录 `vibedollar.pem.LEAKED-20260807`、`vibedollar_ed25519`(私钥)、`payment/.test_token` | 历史审计点名的文件 | 否 —— 实测**均已不存在**;`.gitignore` 已覆盖(pem/私钥 37-38 行) | 本次补 `.gitignore` 规则 `payment/.test_token`、`*.test_token` |
@@ -34,7 +34,7 @@
 
 ## 2. API key 轮换(已执行)
 
-对象: `690861018@qq.com`(唯一一把在仓库历史里明文出现过的**生效** key)。
+对象: `redacted@qq.com`(唯一一把在仓库历史里明文出现过的**生效** key)。
 
 - 备份(全库,postgres 身份): `/opt/vibedollar-ops/backups/pg_vibedollar_before_key_rotation_20260911_020234.dump`(355 MB)
 - 回滚脚本: `/opt/vibedollar-ops/backups/ROLLBACK_key_rotation_20260911_020234.sql`(逐表 `new → old`,反向 UPDATE;与全库 dump 同目录,均 `root:root 600`,因为脚本内含新旧两把 key 的明文)

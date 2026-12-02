@@ -11,7 +11,7 @@
 
 | 产品 | 官网 | 创始人 | 邮箱 | 订阅状态 | 备注 |
 |------|------|--------|------|---------|------|
-| **Postiz** | postiz.com | Dorian Latchague (nexxel) | ✅ hello@postiz.com / nexxel@postiz.com | ✅ sub152 (2026-08-23) **seo** | $145K MRR 开源头部 → SEO 轨 |
+| **Postiz** | postiz.com | Dorian Latchague (nexxel) | ✅ hello@postiz.com / redacted@postiz.com | ✅ sub152 (2026-08-23) **seo** | $145K MRR 开源头部 → SEO 轨 |
 | **Hookle** | hookle.net | - | ✅ support@hookle.net | ✅ sub153 (2026-08-23) **outreach** | 独立 AI 社媒 App → Outreach 轨 |
 | **Publer** | publer.com | Ervin Kalemi (Albania) | ❌ 无公开邮箱 (live chat/help) | 跳过 | $200K/月, 独立创始 |
 | **Sprout Social** | sproutsocial.com | Justyn Howard (CEO) | ⚠️ info@sproutsocial.com | 待定 | 大公司 ($199/月), 目标匹配低 |
@@ -21,9 +21,9 @@
 
 | 产品 | 来源 | 创始人 | 状态 | 备注 |
 |------|------|--------|------|------|
-| SchedPilot | whatlaunched.today (2026-05, 2 upvotes) | Andrei Saioc | ✅ admin@schedpilot.com + andreisaioc@gmail.com | ✅ sub154 (2026-08-23) | 204 活跃用户, 刚发布, $5-29/月 |
+| SchedPilot | whatlaunched.today (2026-05, 2 upvotes) | Andrei Saioc | ✅ admin@schedpilot.com + redacted@gmail.com | ✅ sub154 (2026-08-23) | 204 活跃用户, 刚发布, $5-29/月 |
 | TryPost.it | Product Hunt / IH | Paulo Castellano | ✅ hello@paulocastellano.com (GitHub 提交验证) | ✅ sub157 邮件已发 (2026-08-23) outreach | $10K MRR 辞职目标, 候选 15 → 已发 |
-| Posthive | whatlaunched (2026-07) | Guna Sheelan | ✅ guna@posthive.co (GitHub 提交验证) | ✅ sub156 (2026-08-23) outreach | 无活跃订阅, 刚发布 |
+| Posthive | whatlaunched (2026-07) | Guna Sheelan | ✅ redacted@posthive.co (GitHub 提交验证) | ✅ sub156 (2026-08-23) outreach | 无活跃订阅, 刚发布 |
 | SocialCal | socialcal.app (Terms) | Jan Oršula (CZ) | ✅ support@socialcal.app | ✅ sub159 (2026-08-23) outreach | 9 平台, 捷克独立创始人 |
 
 ## 待收集（下一批, 2026-08-24）

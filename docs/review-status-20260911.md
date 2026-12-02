@@ -55,7 +55,7 @@
 | P2-8 日志含完整 API key | **应用侧已修**；残留为 sudo 审计日志 | Creem GET 下线后应用不再打印 key ✓。`journalctl` 里仍有 2 条：一条是 09-05 别人用 `sudo psql … WHERE api_key='vibedollar_f696b…'`（一个真实客户 starter 账号），一条是 09-11 我排查旧 key 的 `sudo grep`。两者都属**根权限可见**，而根权限本就能直读 DB（那里 key 就是明文）→ **不构成额外暴露**。规矩：不要把 key 写进命令行；可选 `journalctl --vacuum-time=2d` 清掉旧的 |
 | P2-9 credit_logs 审计缺口（pre-v1.3 免费额度） | **仍未回填** | 13 个 pre-v1.3 key 的 $1 初始额度无流水，余额无法从流水对账 → 建议一次性回填 `credit_type='legacy_free'`（低优先，需你确认口径） |
 | P2-10 0 字节 payments.db | **今天已删** | 见上表 |
-| P2-11 邮件 From 两端不一致 | 维持现状 | 境外 `MAIL_FROM=vibedollar`（实际由国内代理决定）vs 国内 `SMTP_USER=mr.bigpi100@qq.com`；功能正常 |
+| P2-11 邮件 From 两端不一致 | 维持现状 | 境外 `MAIL_FROM=vibedollar`（实际由国内代理决定）vs 国内 `SMTP_USER=redacted@qq.com`；功能正常 |
 | P2-12 安全加固 | **今天已完成主要项** | 两台机器：禁密码登录、禁 root 直登。剩余可选：fail2ban / ufw 限源（现在密码通道已关，爆破收益为零） |
 
 ## review-pay.md
@@ -63,7 +63,7 @@
 | 项 | 现状 | 证据 / 剩余动作 |
 |---|---|---|
 | **P0-1 Creem topup 金额单位** | **已确认是真 bug，并已修复（2026-09-11 晚）** | **证据（生产真实报文，2026-08-21，`creem_events.db`，mode=prod，产品标价 $1.00）**：`object.order.amount = 100`、`amount_paid = 100`、`sub_total = 100`、`product.price = 100`、`currency = USD` → **Creem 金额是最小单位（分），且金额位于 `object.order.*`**。<br>旧实现只看 `object.{amount,total,amount_paid}` 且按"元"处理 → 真实充值会**取不到金额**（`topup_amount_missing`，客户付钱不入账）；一旦上游把金额放在顶层，又会把 100 分当 $100 入账。<br>修法：按 `object.{amount,total,amount_paid} → object.order.{amount,amount_paid,sub_total} → object.payment.amount` 依次取，统一 **/100** 折美元；范围校验仍为 $1–$200（越界告警不退款、不入账，失败方向安全）；告警里带上 `raw_amounts` 便于将来一眼看出单位变化。<br>测试：新增真实报文用例 + 分→元换算用例，并把所有旧用例从"元"改成"分"，**creem 测试 160 全过**；已部署重启（备份 `webhook_service.py.bak_20260911_155042`），服务端用真实报文形状自检 $1 → 1.0 ✓ |
-| **遗留核对（P0-1 相关）** | **已闭合：没丢钱** | 生产事件库里只有 1 条与钱有关的事件（2026-08-21），对应你 21 Aug 22:16 用支付宝付的 **$1.00 Welcome Credit**（订单 `ord_3OyrmsM3df4wSgLTQ2KYpH`，产品 `prod_3MdxdeZPu0L3mMLoDxeZOn`）——也就是说**你记忆里那次"$1 实测"就是这笔**，它是 **live 真钱**且**已经入账**（22:57 入 $1，provider `creem-welcome`，账号 `mr.bigpi100@qq.com`，现按 09-11 钱包拆分后为 ¥7.2）。当时记成 `unhandled` 是老代码只读 `type` 不读 `eventType`（08-21 已修）。<br>**结论：无需补账，没有客户受影响**（全库 `credit_usd > 0` 的账号数 = 0，`credit_logs` 无 creem 入账行）。但注意这笔走的是 **welcome credit 产品**，并没有验证 topup 路径 → 仍需上面第 1 条的真钱实测 |
+| **遗留核对（P0-1 相关）** | **已闭合：没丢钱** | 生产事件库里只有 1 条与钱有关的事件（2026-08-21），对应你 21 Aug 22:16 用支付宝付的 **$1.00 Welcome Credit**（订单 `ord_3OyrmsM3df4wSgLTQ2KYpH`，产品 `prod_3MdxdeZPu0L3mMLoDxeZOn`）——也就是说**你记忆里那次"$1 实测"就是这笔**，它是 **live 真钱**且**已经入账**（22:57 入 $1，provider `creem-welcome`，账号 `redacted@qq.com`，现按 09-11 钱包拆分后为 ¥7.2）。当时记成 `unhandled` 是老代码只读 `type` 不读 `eventType`（08-21 已修）。<br>**结论：无需补账，没有客户受影响**（全库 `credit_usd > 0` 的账号数 = 0，`credit_logs` 无 creem 入账行）。但注意这笔走的是 **welcome credit 产品**，并没有验证 topup 路径 → 仍需上面第 1 条的真钱实测 |
 | P0-2 PAY_TEST_TOKEN | **已解决** | 生产为空 |
 | P1-1 卡单无自动恢复 | **代码三路齐全 + 今天补上 cron** | 回调 `NEED_RETRY` + 轮询恢复 + `reconcile_orders.py` 定时补偿；此前**只在文档里写了 cron、国内并未挂** → 今天挂上并验证 |
 | P1-2 Creem topup 双事件双入账 | **已复核通过（2026-09-11 晚，事件回放）** | 新增 `creem_payment/tests/test_event_sequence_p1_2_p1_3.py`，用真实事件形状回放：topup 的 4 事件序列（`checkout.completed → payment.succeeded → order.paid → payment.paid`）**全部映射到同一个幂等键 `ch_seq_1`**（checkout id，不再依赖两次事件的 `provider_sub_id` 一致），只入账一次、`amount_usd == 1.0`；同 `event_id` 重放被去重短路。**creem 测试 171 全过**（160 + 11） |

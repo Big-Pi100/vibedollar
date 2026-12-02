@@ -162,7 +162,7 @@
 ### 08-27（首个真实回复——SchedPilot 创始人 Andrei）
 ```
 ✅ 收到敲门砖回复（第一封——outreach 链路验证成功!）:
-  Andrei Saioc（SchedPilot 创始人——andreisaioc@gmail.com）
+  Andrei Saioc（SchedPilot 创始人——redacted@gmail.com）
   回复内容: "they have banned the name, whenever i write about it,
   they delete the post"——账号被 Reddit 检测为营销 → 禁言+删帖
   → 无法自己发声推广
@@ -191,7 +191,7 @@
 
 ### 08-27（收件自动化——R35 人工转发终结）
 ```
-✅ 背景: hello@vibedollar.net 转发 mr.bigpi100@qq.com — 回复靠
+✅ 背景: hello@vibedollar.net 转发 redacted@qq.com — 回复靠
   人工转发给 agent（瓶颈）
 ✅ 实施: scripts/ops/fetch_inbound.py — QQ IMAP 每 5min 轮询 →
   inbound_mail 入库（uid 增量去重 + 业务过滤 to 含 vibedollar.net
@@ -259,7 +259,7 @@
    20 案例 → 8 个有效邮箱 (进订阅队列, 池满待替换位):
    Gymdesk(support@) / Jennifer Maker(hello@) / Live Tourney(hello@)
    Parseur(support@) / Puff Count(hello@) / Truebase(inquire@)
-   Kommodo(support@komododecks.com) / Marketing Max(max@martycapital.com 创始人直邮)
+   Kommodo(support@komododecks.com) / Marketing Max(redacted@martycapital.com 创始人直邮)
    ⚠️ 甄别无效: Ben's Bites(Substack 平台邮箱) / Vivor(abuse@) /
       Mostly Metrics+Strategy Breakdowns(Sentry DSN) / OutboundSync(错域)
    ❌ 未找到 6: Superpath Job Board / Notion Forms / viral.app /
@@ -273,7 +273,7 @@
 ✅ LeadSleuth(sub202, mkt_04) 退订 — blog 已产 (垂直文 b2b-leadgen
    reddit-demand) = 完整管线完成 → vibe_unsubscribe (候选保留)
 ✅ Marketing Max 补位 (sub261, mkt_04) — 冷门筛选第二批 8 候选中
-   价值最高 (max@martycapital.com 创始人直邮)
+   价值最高 (redacted@martycapital.com 创始人直邮)
 📌 池 99/100 — 剩 7 候选取待位
 📌 替换位机制: 处理动作 (写 blog/敲门砖) → 退订 → 补位
 📌 候选最充足待处理 (垂直文素材): Crisp 2450 / Nektr 2097 /
