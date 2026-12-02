@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vibelocal — find the people already asking for what you sell</title>
+<meta name="description" content="A local tool that reads public Reddit threads and tells you which ones are customers waiting for your product. No server, no account, no per-lead billing. Bring your own LLM key.">
+<meta property="og:title" content="vibelocal — find the people already asking for what you sell">
+<meta property="og:description" content="Reads public Reddit threads, scores them against your product, shows you the ones worth replying to. Runs entirely on your machine.">
+<meta property="og:type" content="website">
+<link rel="canonical" href="https://vibedollar.net/">
+<style>
+  :root{
+    --bg:#faf9f7; --fg:#1c1917; --muted:#6b6560; --line:#e3ded8;
+    --card:#ffffff; --accent:#b45309; --code-bg:#1c1917; --code-fg:#e7e5e4;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--fg);
+    font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:760px;margin:0 auto;padding:0 24px}
+  header{border-bottom:1px solid var(--line)}
+  header .wrap{display:flex;align-items:center;justify-content:space-between;height:64px}
+  .brand{font-weight:650;letter-spacing:-.01em}
+  .brand span{color:var(--muted);font-weight:400}
+  nav a{font-size:14px;margin-left:20px}
+  .hero{padding:72px 0 40px}
+  h1{
+    font-size:clamp(30px,5vw,44px);line-height:1.15;letter-spacing:-.02em;
+    margin:0 0 18px;font-weight:680;
+  }
+  .lede{font-size:18px;color:var(--muted);margin:0 0 28px;max-width:34em}
+  .cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .btn{
+    display:inline-block;padding:11px 18px;border-radius:8px;font-weight:600;font-size:15px;
+    background:var(--fg);color:var(--bg);border:1px solid var(--fg);
+  }
+  .btn:hover{text-decoration:none;opacity:.88}
+  .btn.ghost{background:transparent;color:var(--fg);border-color:var(--line)}
+  section{padding:40px 0;border-top:1px solid var(--line)}
+  h2{font-size:20px;letter-spacing:-.01em;margin:0 0 16px;font-weight:650}
+  p{margin:0 0 14px}
+  pre{
+    background:var(--code-bg);color:var(--code-fg);border-radius:10px;
+    padding:18px 20px;overflow-x:auto;font:13.5px/1.65 var(--mono);margin:0 0 14px;
+  }
+  pre .c{color:#a8a29e}
+  pre .k{color:#fbbf24}
+  pre .g{color:#86efac}
+  code{font-family:var(--mono);font-size:.92em;background:#efece8;padding:2px 6px;border-radius:4px}
+  pre code{background:none;padding:0;font-size:inherit}
+  ol,ul{margin:0 0 14px;padding-left:22px}
+  li{margin-bottom:8px}
+  table{width:100%;border-collapse:collapse;font-size:14.5px;margin:0 0 14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-weight:600;color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+  .note{
+    background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);
+    border-radius:6px;padding:14px 18px;font-size:14.5px;color:var(--muted);
+  }
+  footer{border-top:1px solid var(--line);padding:28px 0 56px;font-size:14px;color:var(--muted)}
+  footer .wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between}
+  @media (max-width:560px){
+    .hero{padding:48px 0 28px}
+    header .wrap{height:56px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="brand">vibelocal <span>/ open source</span></div>
+    <nav>
+      <a href="https://github.com/Big-Pi100/vibedollar">GitHub</a>
+      <a href="https://github.com/Big-Pi100/vibedollar/blob/main/vibelocal/README.md">Docs</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+
+    <div class="hero">
+      <h1>Find the people already asking for what you sell.</h1>
+      <p class="lede">
+        A local tool that reads public Reddit threads, scores them against your product,
+        and shows you the ones worth replying to. No server, no account, no per-lead billing.
+        You bring the LLM key.
+      </p>
+      <div class="cta">
+        <a class="btn" href="https://github.com/Big-Pi100/vibedollar">View on GitHub</a>
+        <a class="btn ghost" href="#install">How to run it</a>
+      </div>
+    </div>
+
+    <section id="why">
+      <h2>The problem with "find customers on Reddit"</h2>
+      <p>
+        Search returns threads that mention your keywords. What you want is threads where
+        someone describes a problem you solve, in their own words, last week. Those two sets
+        barely overlap, and reading them by hand does not scale.
+      </p>
+      <p>
+        vibelocal closes that gap by scoring each candidate thread against your product:
+        is this person describing the pain you remove, or just using similar vocabulary.
+        Every lead comes with a one-line reason, so you can throw out the ones it got wrong.
+      </p>
+    </section>
+
+    <section id="install">
+      <h2>Run it</h2>
+      <p>Python 3.11+ and an LLM key. Nothing else.</p>
+<pre><span class="c"># 1. get the code</span>
+git clone https://github.com/Big-Pi100/vibedollar.git
+<span class="k">cd</span> vibedollar
+
+<span class="c"># 2. give it a key</span>
+<span class="k">export</span> DEEPSEEK_API_KEY=<span class="g">"sk-..."</span>
+
+<span class="c"># 3. describe your product, in one sentence</span>
+python -m vibelocal find <span class="g">"a tool that turns messy spreadsheets into shareable dashboards"</span></pre>
+      <p>About a minute later:</p>
+<pre>· 8 keywords expanded · 2 subreddits matched
+· 117 candidates · scored 40 · 7 kept · 72.3s
+
+[58] medium  r/analytics  u/Relevant_Ear_8679
+     Power BI course in the evenings or just more Excel practice...
+     reddit.com/r/analytics/comments/1y6e6p8/...
+     → 每周用 Excel 做报表、想改进 pivot tables，属需求侧实际投入场景</pre>
+      <p style="color:var(--muted);font-size:14.5px">
+        Scores run 0 to 100. <code>strong</code> means they are asking for it,
+        <code>medium</code> means adjacent, <code>weak</code> means a thin signal.
+        Leads land in a SQLite file under <code>~/.vibelocal/</code>.
+      </p>
+    </section>
+
+    <section id="how">
+      <h2>How it works</h2>
+      <ol>
+        <li><strong>Translate and read the description.</strong> Reddit is an English-language site, so a non-English description gets translated first, then analysed for what you supply and what they lack.</li>
+        <li><strong>Expand into search terms and pick subreddits.</strong> Not your product name, but the words people use when they hit the problem.</li>
+        <li><strong>Pull recent threads from those subreddits.</strong> One request per subreddit beats one request per keyword by an order of magnitude.</li>
+        <li><strong>Score every thread.</strong> The model judges whether the author is describing the pain you remove. Anything below the threshold is dropped.</li>
+      </ol>
+    </section>
+
+    <section id="data">
+      <h2>Where the data comes from</h2>
+      <p>
+        <a href="https://arctic-shift.photon-reddit.com">ArcticShift</a>, a free public archive of
+        Reddit posts and comments. No key, no account, no rate limit published, and no uptime
+        guarantee, because it is run by a volunteer for the public good.
+      </p>
+      <div class="note">
+        Treat it like someone else's free service. vibelocal throttles every request to a
+        220ms floor, stops when it sees a 429, retries with backoff on a 422, and caps each
+        run by wall-clock. It also only scores the top 40 threads per run instead of hammering
+        the archive for marginal extra leads.
+      </div>
+    </section>
+
+    <section id="limits">
+      <h2>What it does not do</h2>
+      <table>
+        <tr>
+          <th>Limit</th>
+          <th>Why</th>
+        </tr>
+        <tr>
+          <td>Very large subreddits return nothing</td>
+          <td>The archive times out on them. The tool names them in the output instead of pretending they were empty.</td>
+        </tr>
+        <tr>
+          <td>Reddit only</td>
+          <td>Hacker News and forums are not wired in. Providers are pluggable if you want to add one.</td>
+        </tr>
+        <tr>
+          <td>Not real time</td>
+          <td>The archive has an indexing delay measured in hours.</td>
+        </tr>
+        <tr>
+          <td>Costs you tokens</td>
+          <td>Scoring runs on your key, roughly a few dozen calls per run.</td>
+        </tr>
+        <tr>
+          <td>It will be wrong sometimes</td>
+          <td>Scores are a filter, not a verdict. Read the reason line before you write to anyone.</td>
+        </tr>
+      </table>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>vibelocal · MIT licensed</div>
+    <div><a href="https://github.com/Big-Pi100/vibedollar">Source</a> · <a href="https://github.com/Big-Pi100/vibedollar/issues">Issues</a></div>
+  </div>
+</footer>
+
+</body>
+</html>
