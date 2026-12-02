@@ -1,7 +1,0 @@
-# site-verify 运行时产物 —— 不入库
-node_modules/
-package-lock.json
-chrome-profile*/
-*.png
-*.json
-!package.json

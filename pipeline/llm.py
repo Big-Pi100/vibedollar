@@ -22,16 +22,20 @@ LLM_PRICE_OUT = 5.81  # (4.5×17 + 9.0×7) / 24, ¥ / 1M output tokens
 
 
 def _usage_db():
-    """LLM 用量记录 DB (双后端)。
+    """LLM 用量记录 DB。
 
-    R14 (2026-08-25): 原硬编码 sqlite3.connect — PG 模式下生产每次
-    LLM 调用仍写旧 SQLite (llm_usage PG 冻结在迁移时刻 — 与 R6
-    internal_api 同款架构分裂漏网) → PG 模式走 db_conn() 与主系统
-    同库; SQLite 模式保持原样。
+    开源精简（vibelocal）：原来的 SaaS PG 分支依赖已移除的 `vibedollar_v2/`，
+    这里改成**可选**导入 —— 没有该包就一律走本地 SQLite（`VIBELOCAL_HOME/llm_usage.db`，
+    默认 `~/.vibelocal/llm_usage.db`），不再每次调用都撞一次 ImportError。
+    原有 `VIBEDOLLAR_DB` 环境变量仍可显式指定 SQLite 文件位置。
     """
     import os as _os
     from pathlib import Path as _Path
-    from vibedollar_v2.pipeline.db import is_pg, db_conn
+    try:                                    # SaaS 层存在时保留原 PG 行为
+        from vibedollar_v2.pipeline.db import is_pg, db_conn
+    except ImportError:                     # 开源精简后一律本地 SQLite
+        is_pg = None
+        db_conn = None
     _TEMPLATE = """CREATE TABLE IF NOT EXISTS llm_usage (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         ts TEXT NOT NULL,
@@ -44,7 +48,7 @@ def _usage_db():
         ok INTEGER DEFAULT 1,
         err TEXT DEFAULT '',
         err_ms INTEGER DEFAULT 0)"""
-    if is_pg():
+    if is_pg is not None and is_pg():
         conn = db_conn()
         conn.execute(_TEMPLATE)
         # 2026-08-28: 缓存字段 (PG 已有表 ALTER 加列 — 巡检观察降本)
@@ -60,7 +64,9 @@ def _usage_db():
         return conn
     db = _Path(_os.getenv("VIBEDOLLAR_DB", ""))
     if not db.is_absolute():
-        db = _Path(__file__).parent.parent / "data" / "mcp_store.db"
+        # 开源精简：不再往仓库里写 data/mcp_store.db，落到用户数据目录
+        home = _Path(_os.getenv("VIBELOCAL_HOME") or (_Path.home() / ".vibelocal"))
+        db = home / "llm_usage.db"
     db.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db), timeout=10)
     conn.execute("PRAGMA busy_timeout=5000")

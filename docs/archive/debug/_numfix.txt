@@ -1,6 +1,0 @@
-OK facts: ['25000000', '9000']
-OK grounding pass
-OK fabricated 25M rejected: ['25000000']
-OK norm_source: 'revenue is 25000000. grew to 1200 users. hit 30000 per month.'
-OK norm_number word units
-OK percent/year unchanged

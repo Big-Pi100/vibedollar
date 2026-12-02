@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: sql
-derived_from_cases: 2
-derived_from:
-  - canny: "$290,000 MRR | ? | build: 6 months (first version)"
-  - wicked_reports: "$165,000 MRR | SQL, other data tools, JavaScript | build: 6 months"
-

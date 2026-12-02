@@ -1,5 +1,0 @@
-.ab-list { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:8px; }
-  .ab-list li { padding:10px 14px; background:var(--c-surface); border:var(--line) solid var(--c-border);
-    border-radius:var(--r-md); font-size:var(--fs-sm); color:var(--c-text); }
-  .ab-list li code { font-family:var(--font-mono); font-size:12px; color:var(--c-accent-2); }
-  .ab-list li strong { color:var(--c-text-strong); }

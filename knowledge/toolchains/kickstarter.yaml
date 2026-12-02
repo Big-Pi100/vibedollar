@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: kickstarter
-derived_from_cases: 1
-derived_from:
-  - beel: "$1,000 MRR | ? | build: Not explicitly stated; started as concierge MVP with Google Sheets before full platform"
-

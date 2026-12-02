@@ -1,9 +1,0 @@
-# mailproxy 国内 VPS 发信代理依赖清单
-# 安装 (国内 VPS):
-#   python3 -m venv /opt/mailproxy/.venv
-#   /opt/mailproxy/.venv/bin/pip install -r requirements.txt
-
-fastapi>=0.110            # Web 框架 (与支付网关同款)
-uvicorn[standard]>=0.29   # ASGI 服务器
-pydantic>=2.6             # 请求模型校验
-python-dotenv>=1.0        # 读取 .env (生产用 systemd EnvironmentFile, 二选一)

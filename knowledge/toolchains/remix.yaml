@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: remix
-derived_from_cases: 1
-derived_from:
-  - feather: "$1,000 MRR | ? | build: many months (rebuilt from failed previous project MDX.one)"
-

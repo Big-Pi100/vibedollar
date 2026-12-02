@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: gpt_api
-derived_from_cases: 1
-derived_from:
-  - paddle: "$6,400,000 MRR | ? | build: Launched March 2023"
-

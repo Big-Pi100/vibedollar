@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: unspecified_ai_tools
-derived_from_cases: 2
-derived_from:
-  - zero: "$1,000,000 MRR | ? | build: Unknown (MVP was a Word document, then evolved into SaaS)"
-  - retrainai: "$600,000 MRR | ? | build: Built initial version for $10,000, launched in 2023"
-

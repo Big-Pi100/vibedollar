@@ -1,9 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: custom_development
-derived_from_cases: 4
-derived_from:
-  - parseur: "$40,000 MRR | - Tech Stack: parseur, django, playwright, redux, html, linkedin, python, javascript, cloudflare, json, canva, react, css, zapier, well ## Web Presence - Monthly Visits: 152,412 - Traffic Growth: Mont | build: Launched December 2016 (v0); profitable by June 2017"
-  - omnisend: "$4,200,000 MRR | Tech stack | build: Initial version took ~2 years to refine through customer feedback"
-  - flipsnack: "$1,300,000 MRR | ? | build: Built MVP in spare time while maintaining full-time jobs over several months"
-  - flashlight_learning: "$335,000 MRR | ? | build: Not specified, but developed over time"
-

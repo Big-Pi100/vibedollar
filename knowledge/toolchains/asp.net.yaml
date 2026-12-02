@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: asp.net
-derived_from_cases: 3
-derived_from:
-  - tegus: "$6,500,000 MRR | ? | build: 2 weeks"
-  - talkingparents: "$1,700,000 MRR | Tech stack | build: 2 weeks"
-  - meerkats: "$3,000 MRR | ? | build: 2 weeks"
-

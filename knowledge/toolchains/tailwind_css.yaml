@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: tailwind_css
-derived_from_cases: 2
-derived_from:
-  - blockthrough: "$10,000 MRR | ? | build: 1 weekend (MVP); profile shows 3 days to build"
-  - papermark: "$60,000 MRR | Next.js + Tailwind CSS + Vercel Postgres + Prisma + Vercel Blob + Next-Auth | build: 3 days (weekend MVP), launched May 2023"
-

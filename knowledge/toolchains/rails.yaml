@@ -1,9 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: rails
-derived_from_cases: 4
-derived_from:
-  - mostly_metrics: "$42,000 MRR | ? | build: 2 years (side project starting 2020, launched March 2022)"
-  - rails_autoscale: "$25,000 MRR | and tools that Rails Autoscale uses | build: Not specified (tool developed over time, agency started in 2022)"
-  - helloquery: "$100,000 MRR | advanced NLP to understand your question and translate it into SQL | build: Not specified"
-  - fomo: "$90,000 MRR | or programming, or even marketing | build: Acquired existing app (Notify) in 2016, rebuilt and rebranded over several years"
-

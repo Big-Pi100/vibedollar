@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: langchain
-derived_from_cases: 1
-derived_from:
-  - chatbase: "$750,000 MRR | React, Next.js, Supabase, Stripe, OpenAI API, Langchain, Pinecone | build: 60 days (2 months)"
-

@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: mailbrew
-derived_from_cases: 1
-derived_from:
-  - payout_app: "$85,000 MRR | React Native ## Website 💻 - v0 + cursor ## Backend & Infra 👾 - Node | build: 14 days"
-

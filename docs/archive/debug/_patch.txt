@@ -1,3 +1,0 @@
-old: ['1300000', '18000000', '2018', '2019', 'fishkin', 'google', 'hustle', 'rand']
-new: ['1300000', '18', '2018', '2019', 'fishkin', 'google', 'hustle', 'rand']
-grounded: True | paragraphs: 4

@@ -1,1 +1,8 @@
-xpoz>=0.7.6
+# vibelocal 运行时依赖（实测：vibelocal/ + pipeline/ 的 import 闭包只用到 requests 这一个
+# 第三方包，其余全部是 Python 标准库）。安装：
+#   python -m pip install -r requirements.txt
+requests>=2.28
+
+# 可选：Xpoz 采集通道需要（默认不启用；provider 是懒加载 + 失败只跳过该通道，
+# 不装也不影响 find / run / leads 主路径）
+# xpoz>=0.7.6
