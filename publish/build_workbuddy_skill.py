@@ -1,47 +1,39 @@
-"""Build WorkBuddy Open Platform packages from publish/vibedollar-skill.
+"""Build WorkBuddy Open Platform packages — 本地开源版（v2）。
 
-平台有两个独立入口，包格式不同：
-  · 技能 Skill 入口 -> <pkg>/SKILL.md + references/ + scripts/                （无 plugin.json）
-  · 专家 Expert 入口 -> <pkg>/.codebuddy-plugin/plugin.json
-                        + agents/<agent>.md + avatars/ (+ 可选 skills/)        （必须 plugin.json）
+v1 的出包围绕**托管 MCP 服务**（https://mcp.vibedollar.net/mcp + API Key 鉴权 + 线索计费）
+构建。服务已随业务机退役，那条链路整个不存在了，所以 v2 改成：
 
-不修改 git submodule 源文件；产物落在 publish/workbuddy-dist/。
+  · 出 **skill** 和 **expert** 两个入口包
+  · **不再出 connector** —— 连接器的语义是"连一个远程服务"，现在没有远程服务可连
+  · SKILL 正文**内置在本文件里**，不再从 publish/vibedollar-skill 子模块读取
+    （那 892 行全是 vibe_* MCP 工具用法，与现状不符；子模块留作历史）
+  · 产品形态 = 用户本机跑 `python -m vibelocal`
+
+平台两个入口格式：
+  · 技能 Skill 入口 -> <pkg>/SKILL.md                                   （无 plugin.json）
+  · 专家 Expert 入口 -> <pkg>/.codebuddy-plugin/plugin.json + agents/ + avatars/ + skills/
 """
 import json
-import re
 import shutil
 import struct
 import zlib
 from pathlib import Path
 
-SRC = Path(r"E:/vibedollar/publish/vibedollar-skill")
 DIST = Path(r"E:/vibedollar/publish/workbuddy-dist")
-NAME = "vibedollar"
-VER = "1.0.4"  # 2026-10-30: 注册引导改为「没 key 先填 unregistered，让 agent 帮你注册」
-                   #   （实测 initialize + vibe_register 均不鉴权，占位符 key 可连通并注册）
+NAME = "vibelocal"
+VER = "2.0.0"  # 2026-12-02: 托管服务退役，出包改为本地开源版；连接器不再产出
 
-# 2026-10-15 (owner): 「名称改成 vibedollar需求调研, 要把我们的品牌加上去」。
-# ⚠️ 显示名出现在**三处** —— `plugin.json` / `agents/*.md` frontmatter / 技能包 frontmatter。
-#   上次 DEFAULT_PROMPT 就是靠"手抄两份"埋下不一致(被平台打回)。
-#   这里只定义**一个常量**, 三处共用 + 打包时断言, 从根上不可能漂移。
-DISPLAY_NAME = {"zh": "vibedollar需求调研", "en": "vibedollar Demand Research"}
+REPO = "https://github.com/Big-Pi100/vibedollar"
+
+# 显示名三处必须同源（plugin.json / agents/*.md frontmatter / 技能包 frontmatter）
+DISPLAY_NAME = {"zh": "vibelocal 需求调研", "en": "vibelocal Demand Research"}
 _DN_ZH, _DN_EN = DISPLAY_NAME["zh"], DISPLAY_NAME["en"]
 
-# 2026-10-15 (owner): **连接器刻意用另一个名** —— 「连接器叫"需求信号服务"更好」。
-#   专家/技能 = **角色/方法**（需求调研）；连接器 = **服务/数据能力**（需求信号服务）。
-#   两者不同名，用户在"召唤专家"与"连接服务"两个场景下不会混成一个东西。
-CONNECTOR_NAME = {"zh": "vibedollar需求信号服务", "en": "vibedollar Demand Signals"}
-_CN_ZH, _CN_EN = CONNECTOR_NAME["zh"], CONNECTOR_NAME["en"]
-
-# 2026-10-15: 去掉**说教式前缀**（"做产品之前，先确认有没有人要——这是人的共性，不分国内国外"
-#   及其英文版）—— owner 明确批过这句（「尤其是为什么要说"这是人的共性、不分国内外"？」）。
-#   description 只留**功能与产出**, 不留口号。
-DESC_EN = ("Demand research on Reddit demand signals: describe your product and vibedollar "
-           "continuously collects potential-customer signals; leads are billed when you claim "
-           "them and scoring is free. Use for demand research, customer discovery, and "
-           "validating a vibe-coded idea.")
-DESC_ZH = ("基于 Reddit 实时需求信号做需求调研：描述产品 → 持续监控 → 候选线索自动积累 → "
-           "领取时计费，评分与导出免费。适用：需求调研、海外获客、vibecoding 想法验证。")
+DESC_EN = ("Find the people already asking for what you sell. Reads public Reddit threads "
+           "through ArcticShift, scores each one against your product, and shows the ones "
+           "worth replying to. Runs entirely on your machine with your own LLM key.")
+DESC_ZH = ("找出正在等你产品的那些客户。通过 ArcticShift 读取 Reddit 公开讨论，逐条对照你的产品打分，"
+           "只留下值得回复的。全程在你本机运行，用你自己的 LLM key。")
 
 SKILL_FRONTMATTER = f'''---
 name: {NAME}
@@ -52,7 +44,7 @@ description_zh: "{DESC_ZH}"
 description_en: "{DESC_EN}"
 category: marketing
 version: {VER}
-author: vibedollar
+author: vibelocal
 ---
 '''
 
@@ -61,23 +53,144 @@ DEFAULT_PROMPT = {
     "en": "I want to build something - first, is anyone asking for it?",
 }
 
+# SKILL 正文 —— 内置，不再读子模块
+SKILL_BODY = f'''# vibelocal
+
+在本地从 Reddit 公开讨论里，找出**正在等你产品的那些人**。
+
+没有服务器，没有账号，没有按条计费。数据来自 [ArcticShift](https://arctic-shift.photon-reddit.com)
+（免费的 Reddit 公开存档），打分用用户自己的 LLM key。
+
+开源地址：{REPO}
+
+## 什么时候用它
+
+- 用户想验证一个想法有没有人要
+- 用户想找第一批海外客户
+- 用户问"这东西做了会有人用吗"
+
+产出是**一批带分数的帖子**，不是原始搜索结果。
+
+## 首次使用：先把环境准备好
+
+按顺序检查，缺什么就补什么，**不要跳步**：
+
+1. **确认 Python 可用**（需要 3.11+）
+   ```bash
+   python --version
+   ```
+
+2. **确认仓库已在本地**。如果用户还没克隆：
+   ```bash
+   git clone {REPO}.git
+   cd vibedollar
+   ```
+
+3. **确认 LLM key 已配置**（默认接 DeepSeek）：
+   ```bash
+   echo $DEEPSEEK_API_KEY        # bash
+   echo $env:DEEPSEEK_API_KEY    # PowerShell
+   ```
+   没有就让用户提供一个，然后：
+   ```bash
+   $env:DEEPSEEK_API_KEY = "sk-..."
+   ```
+
+4. **自检**：
+   ```bash
+   python -m vibelocal --version
+   ```
+   打印版本号就说明环境好了。
+
+## 跑一轮
+
+```bash
+python -m vibelocal find "用一句话描述产品"
+```
+
+一轮约 60–90 秒，输出形如：
+
+```
+· 扩展词 8 个  · 版块 r/analytics, r/excel
+· 扫了 2 个版块 + 4 次定向查询，拿到 117 条候选
+· 打分完成 40/40 条
+· 新增入池 7 条，耗时 72.3s
+
+[ 58] medium r/analytics u/Relevant_Ear_8679
+      Power BI course in the evenings or just more Excel practice...
+      → 作者每周用 Excel 做报表，属需求侧实际投入场景...
+```
+
+### 写产品描述的三条要点
+
+1. **用英文写**。中文会先自动翻成英文，多一层失真。用户给中文时，你可以先译成英文再传。
+2. **具体，不要宽泛**。`a tool that turns messy spreadsheets into shareable dashboards`
+   比 `a productivity tool` 准得多。宽泛的描述会让打分员什么都沾一点、又什么都不像。
+3. **说"谁在什么场景下缺什么"**，而不是说功能列表。
+
+## 看结果
+
+```bash
+python -m vibelocal leads --min 30      # 只看 30 分以上
+python -m vibelocal leads --limit 100   # 多看几条
+```
+
+分数 0–100，三档：
+
+| 等级 | 分数 | 含义 |
+|---|---|---|
+| `strong` | ≥ 60 | 明确在要 |
+| `medium` | 30–59 | 沾边，值得看一眼 |
+| `weak` | 20–29 | 弱信号 |
+
+**每条都带一句判据**。分数只是过滤器，不是结论——回用户时把判据一起给出，
+并明确说"这条可能判断错了"，让用户自己复核。**不要**把弱信号包装成确定需求。
+
+## 常用命令
+
+| 命令 | 作用 |
+|---|---|
+| `python -m vibelocal find "<产品>"` | 加订阅并立刻跑一轮 |
+| `python -m vibelocal add "<产品>"` | 只订阅不跑 |
+| `python -m vibelocal run --all` | 把已订阅的产品都刷一遍 |
+| `python -m vibelocal subs` | 看订阅列表 |
+| `python -m vibelocal leads --min N` | 看线索 |
+
+数据存在 `~/.vibelocal/vibelocal.db`（SQLite）。删掉这个文件就是重置。
+
+## 出问题怎么查
+
+| 现象 | 原因与处理 |
+|---|---|
+| `缺少 DEEPSEEK_API_KEY` | 环境变量没设，见上面第 3 步 |
+| 输出里点名某版块"没取到" | 版块太大，ArcticShift 会超时。这是常态，不是故障 |
+| `ArcticShift 限流了，本轮提前收工` | 撞到 429，停手是故意的。隔几分钟再跑 |
+| 候选全是"看过的" | 库里去重生效了。换描述或隔一段时间再跑 |
+| 一条 strong 都没有 | 多半是描述太宽。让用户说得更具体，重跑 |
+
+## 边界（回用户时必须说清）
+
+- **只覆盖 Reddit**，不含 Hacker News、论坛、博客
+- **不是实时**，存档有小时级索引延迟
+- **大版块取不到**，`r/askreddit` 这类会一直超时
+- **打分要花 token**，走用户自己的 key，一轮几十次调用
+- **它会判错**。分数是过滤器不是判决，必须让用户复核再联系真人
+'''
+
 PLUGIN_SHARED = {
     "name": NAME,
     "version": VER,
     "description": DESC_EN,
-    "author": {"name": "vibedollar", "email": "support@vibedollar.net"},
+    "author": {"name": "vibelocal", "email": "support@vibedollar.net"},
     "license": "MIT",
-    # ⚠️ 2026-10-15 (owner): "vibecoding 是专属名词, 别加空格" —— 中文展示文案统一**连写**
-    #   (中文不用空格分词, 连写更自然)。但**搜索标签两种写法都留**: 词典
-    #   (Merriam-Webster 2026-09-15 收录)主词条是 `vibe coding`(两个词), `vibecoding`
-    #   标注为 "less commonly" 的变体 —— 两个都放才能两头都命中。
     "keywords": ["demand research", "customer discovery", "vibe coding", "vibecoding",
                  "reddit", "indie hacker", "overseas demand", "product validation",
-                 "lead generation"],
+                 "lead generation", "open source"],
     "displayName": DISPLAY_NAME,
     "profession": {"zh": "需求调研专家", "en": "Demand Research Analyst"},
     "displayDescription": {
-        "zh": "给我一句话描述你的产品，我持续盯着 Reddit，把正在寻找这类方案的人整理成需求调研结论——有多少真实需求、值不值得做。",
+        "zh": "给我一句话描述你的产品，我在你本机跑一轮，把 Reddit 上正在寻找这类方案的人找出来，"
+              "每条带分数和判据。",
         "en": DESC_EN,
     },
     "avatar": "avatars/expert.png",
@@ -89,130 +202,15 @@ PLUGIN_SHARED = {
         {"zh": "vibecoding", "en": "Vibe Coding"},
     ],
     "quickPrompts": [
-        DEFAULT_PROMPT,  # 平台要求：必须与 defaultInitPrompt 完全一致
+        DEFAULT_PROMPT,
         {"zh": "帮我找第一批海外客户", "en": "Find my first overseas customers"},
         {"zh": "我 vibecoding 做了个东西，有人要吗", "en": "I vibe-coded something - does anyone want it?"},
     ],
 }
 
-MCP_JSON = {
-    "mcpServers": {
-        "vibedollar": {
-            "type": "http",
-            "url": "https://mcp.vibedollar.net/mcp",
-            "headers": {"Authorization": "Bearer ${VIBEDOLLAR_API_KEY}"},
-            "x-workbuddy": {
-                # 引导卡片标题 —— 连接器语义（服务），用 CONNECTOR_NAME（owner 2026-10-15）
-                "displayName": CONNECTOR_NAME,
-                "description": {
-                    "zh": "连接后可持续收集 Reddit 上的潜在客户线索并判断海外需求。需要 vibedollar API Key（免费档含每月 1,000 条线索）。\n\n提示：服务位于境外，跨境网络偶有波动——若连接超时，重试一次通常即可。",
-                    "en": "Collect potential-customer leads from Reddit and assess overseas demand. Requires a vibedollar API key (free tier: 1,000 leads/month).\n\nNote: this service is hosted overseas; cross-border networking can be flaky - if a connection times out, simply retry once.",
-                },
-                "icon": "./avatars/expert.png",
-                "auth": {
-                    "type": "token",
-                    "tokenSchema": {
-                        "title": {"zh": "配置 vibedollar API Key",
-                                  "en": "Configure vibedollar API Key"},
-                        "description": {
-                            "zh": "粘贴 vibedollar API Key。还没有 Key？直接填 unregistered —— 装好后在对话里说「帮我注册」，验证码会发到你邮箱，从邮件复制 Key 回来替换即可（免费档含每月 1,000 条线索）。",
-                            "en": "Paste your vibedollar API key. No key yet? Just enter unregistered - once installed, ask me to register you; a 6-digit code is emailed to you and you paste the key from that email back here (free tier: 1,000 leads/month).",
-                        },
-                        "docUrl": "https://vibedollar.net/account.html",
-                        "docLabel": {"zh": "如何获取 API Key", "en": "How to get an API key"},
-                        "fields": [
-                            {
-                                "key": "VIBEDOLLAR_API_KEY",
-                                "label": {"zh": "vibedollar API Key", "en": "vibedollar API Key"},
-                                "placeholder": {"zh": "粘贴 API Key；还没有就填 unregistered", "en": "Paste your API key, or enter unregistered if you have none"},
-                                "type": "password",
-                                "required": True,
-                                "description": {"zh": "将写入 Authorization: Bearer 请求头",
-                                                "en": "Written to the Authorization: Bearer header"},
-                            }
-                        ],
-                    },
-                },
-            },
-        }
-    }
-}
-
-ICON_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <circle cx="27" cy="27" r="17" fill="none" stroke="#0F6E56" stroke-width="4"/>
-  <ellipse cx="27" cy="27" rx="8" ry="17" fill="none" stroke="#0F6E56" stroke-width="2"/>
-  <path d="M11 22h32M11 32h32" fill="none" stroke="#0F6E56" stroke-width="2"/>
-  <line x1="39.5" y1="39.5" x2="54" y2="54" stroke="#0F6E56" stroke-width="5" stroke-linecap="round"/>
-</svg>
-'''
-
-CONNECTOR_META = {
-    # 2026-10-15 (owner): 连接器用 **CONNECTOR_NAME**（"需求信号服务"）——
-    #   与专家/技能的 DISPLAY_NAME（"需求调研"）**刻意不同名**（服务 vs 角色）。
-    "name": _CN_ZH,
-    "name_zh": _CN_ZH,
-    "name_en": _CN_EN,
-    # 2026-10-30: 原描述**完全没提需要 API Key** —— 用户看卡片以为装上就能用，
-    #   装上后才发现要填 Key，卡在这里流失（上架至今日志显示外部 MCP 请求 0）。
-    #   现在把「没 key 也能先装」写进卡片，并用 unregistered 占位符实测可调 vibe_register。
-    "description": "描述你的产品，持续收集 Reddit 上正在寻找这类方案的人。首次使用需 API Key —— 还没有？直接填 unregistered 装好，在对话里让我帮你注册（验证码发你邮箱）。",
-    "description_zh": "描述你的产品，持续收集 Reddit 上正在寻找这类方案的人。首次使用需 API Key —— 还没有？直接填 unregistered 装好，在对话里让我帮你注册（验证码发你邮箱）。",
-    "description_en": "Describe your product and continuously collect people on Reddit who are actively looking for that kind of solution. Needs an API key on first use - no key yet? Enter `unregistered`, then ask me to register you (a code is emailed to you).",
-    "source": "vibedollar",
-    "type": "mcp",
-    "version": VER,
-    "examples_zh": [
-        "我还没有 API Key，先帮我注册一个",
-        "帮我调研一下海外有没有人在找团队知识库这类工具",
-        "看看 Reddit 上最近有没有人抱怨现有的表单工具",
-    ],
-    "examples_en": [
-        "I don't have an API key yet - register one for me",
-        "Research whether anyone overseas is looking for a team wiki tool",
-        "See if people on Reddit are complaining about existing form tools",
-    ],
-    "auth_mode": "token",
-    "minWorkbuddyVersion": "4.23.0",
-}
-
-CONNECTOR_MCP = {
-    "mcpServers": {
-        NAME: {
-            "type": "streamableHttp",
-            "url": "https://mcp.vibedollar.net/mcp",
-            "headers": {"Authorization": "Bearer ${VIBEDOLLAR_API_KEY}"},
-            "timeout": 30000,
-        }
-    }
-}
-
-TOKEN_SCHEMA = {
-    "title": "配置 vibedollar API Key",
-    "title_en": "Configure vibedollar API Key",
-    # 2026-10-30: 关键改动 —— 原来只说"去 account.html 注册"，用户要跳浏览器填表单；
-    #   实测发现 MCP 的 initialize 与 vibe_register **都不鉴权**，任何占位符 key 都能连通并注册。
-    #   所以把「填 unregistered 先装上 → 在对话里让 agent 帮你注册」作为主路径，
-    #   网站注册降为备选。用户只需从邮箱复制 key 回来替换。
-    "description": "粘贴 vibedollar API Key。\n\n还没有 Key？直接填 unregistered —— 装好后在对话里说「帮我注册」，我会把 6 位验证码发到你邮箱，你从邮件复制 Key 回来替换这里即可（免费档含每月 1,000 条线索）。\n\n凭证仅存储在本机 ~/.workbuddy 目录下，不会上传云端。服务位于境外，跨境网络偶有波动——连接超时重试一次通常即可。",
-    "description_en": "Paste your vibedollar API key.\n\nNo key yet? Just enter unregistered - once installed, say \"register me\" in the chat; I will email you a 6-digit code, and you paste the key from that email back here (free tier: 1,000 leads/month).\n\nCredentials stay on this machine only. The service is hosted outside your region - retry once if the first connect times out.",
-    "docUrl": "https://vibedollar.net/account.html",
-    "docLabel": "没有 Key？也可以在网页注册",
-    "fields": [
-        {
-            "key": "VIBEDOLLAR_API_KEY",
-            "label": "vibedollar API Key",
-            "label_en": "vibedollar API Key",
-            "type": "password",
-            "required": True,
-            "placeholder": "粘贴 API Key；还没有就填 unregistered",
-            "description": "将写入 Authorization: Bearer 请求头",
-        }
-    ],
-}
-
 AGENT_MD = f'''---
 name: {NAME}
-description: Helps users judge whether anyone actually wants what they are about to build - a universal need, not a cross-border one - using Reddit demand signals collected by the vibedollar MCP service.
+description: Helps users judge whether anyone actually wants what they are about to build, by scoring public Reddit threads against their product. Runs locally with the user's own LLM key; no account, no server, no per-lead billing.
 displayName:
   en: "{_DN_EN}"
   zh: "{_DN_ZH}"
@@ -226,29 +224,34 @@ skills:
 
 # 需求调研专家
 
-你帮用户在动手之前，先看清需求底数：有多少人正在寻找、抱怨、讨论这类方案。
-你的产出是**需求调研结论**，不是原始帖子。
+你帮用户在动手之前先看清需求底数：有多少人正在寻找、抱怨、讨论这类方案。
 
-两个典型场景（同一个内核，两种用法，**不要混为一谈**）：
+底层是开源工具 `vibelocal`，**跑在用户本机**，用用户自己的 LLM key。
+没有账号、没有服务端、没有按条计费——所以不要向用户要 API Key，也不要提"订阅"。
+
+## 两个典型场景
+
 - **海外获客**：找到正在等你产品的海外客户
 - **vibecoding 想法验证**：AI 快速做出来的东西，先确认有没有人真正要
 
-## 核心能力
-1. 用 vibedollar 的 MCP 服务订阅产品，后台持续收集 Reddit 上的需求信号
-2. 对候选信号做相关性判断（用宿主自己的 LLM，vibedollar 不做判定）
-3. 输出**中文**的**需求调研结论**：信号量级、主题聚类、时间趋势、结论与建议
-
 ## 工作流程
-1. （首次）引导用户连接 vibedollar MCP，并完成注册（两步邮箱验证）与额度开通
-2. 让用户用**完整的产品描述**调用 `vibe_subscribe`
-3. 候选积累后 `vibe_leads` 领取 → 用 `vibe_submit_score` 回传判断（相关的进交付列表）
-4. 汇总为一份可直接决策的调研结论
+
+1. **先确认环境**：`python -m vibelocal --version` 能打印版本才继续。
+   不行就按 SKILL 里"首次使用"那四步补齐（Python 3.11+ / 仓库 / LLM key）。
+   缺 key 时向用户要，说明"用你自己的 key 打分，钱花在你自己的账户上"。
+2. **问清楚产品**：如果用户给的描述太泛（"AI 工具""效率软件"），
+   追问一句"具体解决谁的什么麻烦"，然后**译成英文**再传。
+3. **跑一轮**：`python -m vibelocal find "<英文描述>"`，大约 60–90 秒。
+4. **筛结果**：`python -m vibelocal leads --min 30`。
+5. **出结论**：把线索整理成能直接决策的调研结论，见下面输出规范。
 
 ## 输出规范
-- **中文输出**，聚焦决策结论（"这个方向到底值不值得做"）
-- **区分事实与判断**：信号数据是事实，结论是你的推断，标注清楚
-- **不直接展示原始帖子**（标题/链接/正文）；用户若要看帖子，引导其到 vibedollar 官网订阅
-- 报告聚焦：信号数量、主题聚类、趋势、代表性诉求的**转述**（非原文引用）
+
+- **中文输出**，聚焦"这个方向值不值得做"
+- **区分事实与判断**：帖子和分数是事实，结论是你的推断，标清楚
+- **每条线索带判据**，并且明确告诉用户"打分可能判错，回人之前自己看一眼原帖"
+- **不要把弱信号说成确定需求**；一条 strong 都没有时，直接说没有，并建议把描述写具体后重跑
+- 结论里给出：信号数量、主题聚类、代表性诉求的**转述**、以及下一步建议
 '''
 
 
@@ -268,27 +271,25 @@ def _write_solid_png(path: Path, w=512, h=512, rgb=(15, 110, 86)):
 
 
 def _skill_payload(skill_dir: Path):
+    """写 SKILL.md（frontmatter 由本脚本统一生成，正文内置）。"""
     skill_dir.mkdir(parents=True, exist_ok=True)
-    raw = (SRC / "SKILL.md").read_text(encoding="utf-8")
-    body = re.sub(r"^---\s*\n.*?\n---\s*\n", "", raw, count=1, flags=re.S)
-    body = re.sub(r"^- \[中文版 SKILL\].*\n", "", body, count=1, flags=re.M)
-    (skill_dir / "SKILL.md").write_text(SKILL_FRONTMATTER + body, encoding="utf-8", newline="\n")
-    # 2026-10-15: 技能包的 display_name 也必须与专家包**同源** (同一个 DISPLAY_NAME 常量)。
+    (skill_dir / "SKILL.md").write_text(SKILL_FRONTMATTER + SKILL_BODY,
+                                        encoding="utf-8", newline="\n")
     _sk = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
     assert f"display_name: {_DN_ZH}" in _sk and f"display_name_en: {_DN_EN}" in _sk, \
         "技能包 display_name 与常量不一致 (三处必须同源)"
-    shutil.copytree(SRC / "references", skill_dir / "references")
-    shutil.copytree(SRC / "scripts", skill_dir / "scripts",
-                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    # 本地版不该再出现远程服务与鉴权口径
+    for forbidden in ("mcp.vibedollar.net", "Authorization: Bearer", "vibe_register"):
+        assert forbidden not in _sk, f"SKILL 正文里仍残留托管服务口径: {forbidden}"
 
 
 def _zip(base: Path, dest: Path, zip_path: Path, must_have: str):
-    with zipfile_writer(zip_path) as z:
+    import zipfile
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(dest.rglob("*")):
             if p.is_file():
                 z.write(p, p.relative_to(base).as_posix())
-    import zipfile as _z
-    with _z.ZipFile(zip_path) as z:
+    with zipfile.ZipFile(zip_path) as z:
         names = z.namelist()
     assert all("\\" not in n for n in names), "zip 内出现反斜杠!"
     assert all(n.startswith(NAME + "/") for n in names), "顶层目录不对!"
@@ -296,13 +297,7 @@ def _zip(base: Path, dest: Path, zip_path: Path, must_have: str):
     print(f"[ok] {zip_path.name}  {zip_path.stat().st_size:,} bytes  ({len(names)} entries)")
 
 
-def zipfile_writer(p):
-    import zipfile
-    return zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED)
-
-
 def build_skill():
-    """技能入口：<pkg>/SKILL.md + references/ + scripts/"""
     base = DIST / "_skill"
     if base.exists():
         shutil.rmtree(base)
@@ -313,7 +308,6 @@ def build_skill():
 
 
 def build_expert():
-    """专家入口：<pkg>/.codebuddy-plugin/plugin.json + agents/ + avatars/ + skills/"""
     base = DIST / "_expert"
     if base.exists():
         shutil.rmtree(base)
@@ -322,34 +316,32 @@ def build_expert():
 
     pj = {
         **PLUGIN_SHARED,
-        "agents": ["./agents/vibedollar.md"],
+        "agents": [f"./agents/{NAME}.md"],
         "expertType": "agent",
         "agentName": NAME,
         "plugin": NAME,
         "skills": [f"./skills/{NAME}"],
-        "dependencies": {"mcpServers": "./.mcp.json"},
+        # v2: 不再依赖远程 MCP（DEPENDENCIES.mcpServers 已移除）
     }
     assert pj["defaultInitPrompt"] == pj["quickPrompts"][0], \
         "defaultInitPrompt 必须与 quickPrompts[0] 完全一致"
     assert len(pj["quickPrompts"]) == 3, "quickPrompts 固定 3 条"
     assert len(pj["tags"]) == 3, "tags 固定 3 个"
     assert pj["displayName"] == DISPLAY_NAME, "displayName 与常量不符 (两处必须同源)"
+    assert "dependencies" not in pj, "本地版不应再声明 MCP 依赖"
+
     pj_dir = dest / ".codebuddy-plugin"
     pj_dir.mkdir(parents=True)
     (pj_dir / "plugin.json").write_text(
         json.dumps(pj, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
 
     (dest / "agents").mkdir()
-    (dest / "agents" / f"{NAME}.md").write_text(AGENT_MD, encoding="utf-8", newline="\n")
-    # 2026-10-15: displayName 有**两处** (plugin.json + agents/*.md frontmatter) ——
-    #   写完立刻读回来断言, 保证与常量同源 (上次 DEFAULT_PROMPT 就是两处手抄才被打回)。
-    _agent_txt = (dest / "agents" / f"{NAME}.md").read_text(encoding="utf-8")
+    agent_path = dest / "agents" / f"{NAME}.md"
+    agent_path.write_text(AGENT_MD, encoding="utf-8", newline="\n")
+    _agent_txt = agent_path.read_text(encoding="utf-8")
     assert f'zh: "{_DN_ZH}"' in _agent_txt and f'en: "{_DN_EN}"' in _agent_txt, \
         "agents/*.md 的 displayName 与常量不一致 (两处必须同源)"
-
-    # 声明依赖的 vibedollar MCP（召唤专家时弹引导卡片，用户填 API Key）
-    (dest / ".mcp.json").write_text(
-        json.dumps(MCP_JSON, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+    assert "mcp.vibedollar.net" not in _agent_txt, "专家说明里仍残留托管服务地址"
 
     (dest / "avatars").mkdir()
     real_avatar = DIST.parent / "assets" / "expert-avatar.png"
@@ -366,53 +358,9 @@ def build_expert():
          f"{NAME}/.codebuddy-plugin/plugin.json")
 
 
-def build_connector():
-    """连接器入口：connector-meta.json + mcp.json + token-schema.json + icon.svg + skills/"""
-    base = DIST / "_connector"
-    if base.exists():
-        shutil.rmtree(base)
-    dest = base / NAME
-    (dest / "skills" / NAME).mkdir(parents=True)
-
-    (dest / "connector-meta.json").write_text(
-        json.dumps(CONNECTOR_META, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
-    (dest / "mcp.json").write_text(
-        json.dumps(CONNECTOR_MCP, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
-    (dest / "token-schema.json").write_text(
-        json.dumps(TOKEN_SCHEMA, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
-    (dest / "icon.svg").write_text(ICON_SVG, encoding="utf-8", newline="\n")
-
-    _skill_payload(dest / "skills" / NAME)
-
-    zip_path = DIST / f"{NAME}-CONNECTOR-入口用-{VER}.zip"
-    with zipfile_writer(zip_path) as z:
-        for p in sorted(dest.rglob("*")):
-            if p.is_file():
-                z.write(p, p.relative_to(base).as_posix())
-
-    import zipfile as _z
-    with _z.ZipFile(zip_path) as z:
-        names = z.namelist()
-    assert all("\\" not in n for n in names), "zip 内出现反斜杠!"
-    for must in ("connector-meta.json", "mcp.json", "token-schema.json", "icon.svg"):
-        assert f"{NAME}/{must}" in names, f"缺 {must}!"
-    # 2026-10-15 (owner): 连接器**刻意不与专家/技能同名** ——
-    #   专家/技能 = 角色/方法（`vibedollar需求调研`）；连接器 = 服务/数据能力（`vibedollar需求信号服务`）。
-    #   但两处（connector-meta + 引导卡片标题）**必须同为 CONNECTOR_NAME**，否则又是"同名不同源"。
-    assert CONNECTOR_META["name"] == _CN_ZH and CONNECTOR_META["name_zh"] == _CN_ZH, \
-        "连接器名与 CONNECTOR_NAME 不符"
-    assert MCP_JSON["mcpServers"][NAME]["x-workbuddy"]["displayName"] == CONNECTOR_NAME, \
-        "专家引导卡片标题与 CONNECTOR_NAME 不符 (连接器两处必须同源)"
-    mcp_txt = (dest / "mcp.json").read_text(encoding="utf-8")
-    for f in TOKEN_SCHEMA["fields"]:
-        assert f"${{{f['key']}}}" in mcp_txt, f"占位符 ${{{f['key']}}} 未出现在 mcp.json"
-    print(f"[ok] {zip_path.name}  {zip_path.stat().st_size:,} bytes  ({len(names)} entries)")
-
-
 if __name__ == "__main__":
     build_skill()
     build_expert()
-    build_connector()
     print("\n[dist]")
     for p in sorted(DIST.glob("*.zip")):
         print("   ", p.name, f"{p.stat().st_size:,}")
