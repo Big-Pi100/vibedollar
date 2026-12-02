@@ -1,4 +1,4 @@
-"""配置 —— 全部来自环境变量，没有配置文件，没有服务端。
+"""配置 —— 来自环境变量，可选从仓库根目录的 `.env` 补齐。
 
 必须提供:
     DEEPSEEK_API_KEY    你的 LLM key（打分和扩词要用）
@@ -6,6 +6,9 @@
 可选:
     VIBELOCAL_HOME      数据目录，默认 ~/.vibelocal
     VIBELOCAL_MODEL     模型名，默认沿用引擎里的 deepseek-v4-flash
+
+优先级: 真实环境变量 > 仓库根目录 `.env` > 代码默认值。
+（`.env` 只补缺失的变量，不会覆盖你在 shell 里显式设置的值。）
 """
 import os
 from dataclasses import dataclass
@@ -14,6 +17,43 @@ from pathlib import Path
 # 仓库根 = 本包的上一级（pipeline/ 和 prompts/ 都在这）
 ROOT = Path(__file__).resolve().parent.parent
 PROMPTS_DIR = ROOT / "prompts"
+ENV_FILE = ROOT / ".env"
+
+
+def _load_env_file(path: Path = ENV_FILE) -> None:
+    """把 `.env` 里的键值补进 os.environ（存在的不覆盖）。
+
+    刻意保持极简，不是完整的 dotenv 实现：
+      · 空行、`#` 开头的行跳过
+      · `KEY=VALUE` 只按**第一个** `=` 切分
+      · key/value 两端空白去掉；value 两端**成对**的引号剥掉
+      · 兼容 `export KEY=VALUE` 写法
+      · 不做变量插值、不支持多行值、不处理行内注释
+      · 文件不存在 = 常态，静默跳过
+    """
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:                      # 没有 .env / 读不动 —— 都不该影响启动
+        return
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if key:
+            # setdefault 而非赋值 —— 真实环境变量永远优先
+            os.environ.setdefault(key, value)
+
+
+_load_env_file()
 
 HOME = Path(os.getenv("VIBELOCAL_HOME") or (Path.home() / ".vibelocal"))
 DB_PATH = HOME / "vibelocal.db"
