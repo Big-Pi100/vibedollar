@@ -80,11 +80,13 @@ SKILL_BODY = f'''# vibelocal
    python --version
    ```
 
-2. **确认仓库已在本地**。如果用户还没克隆：
+2. **仓库必须在本地（这一步跳不过）**。`vibelocal` 依赖仓库内的 `pipeline/`，
+   **不是一个能独立 `pip install` 的包**，所以必须克隆整个仓库，只拿 SKILL.md 跑不起来：
    ```bash
    git clone {REPO}.git
    cd vibedollar
    ```
+   后面所有 `python -m vibelocal` 命令都**在仓库根目录**执行。
 
 3. **确认 LLM key 已配置**（默认接 DeepSeek）：
    ```bash
@@ -237,7 +239,8 @@ skills:
 ## 工作流程
 
 1. **先确认环境**：`python -m vibelocal --version` 能打印版本才继续。
-   不行就按 SKILL 里"首次使用"那四步补齐（Python 3.11+ / 仓库 / LLM key）。
+   不行就按 SKILL 里"首次使用"那四步补齐：Python 3.11+ → **克隆仓库**（`vibelocal` 依赖仓库内
+   `pipeline/`，不能只装 SKILL.md）→ LLM key → 在**仓库根目录**自检。
    缺 key 时向用户要，说明"用你自己的 key 打分，钱花在你自己的账户上"。
 2. **问清楚产品**：如果用户给的描述太泛（"AI 工具""效率软件"），
    追问一句"具体解决谁的什么麻烦"，然后**译成英文**再传。

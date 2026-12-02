@@ -5,4 +5,4 @@
 
 入口: `python -m vibelocal`
 """
-__version__ = "0.1.0"
+__version__ = "2.0.0"  # 与 WorkBuddy 上架包版本同源（2026-12-02 owner 定：不要两个号）
