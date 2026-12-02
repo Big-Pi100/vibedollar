@@ -253,13 +253,25 @@ def generate_search_keywords_with_angles(
         config = Config(deepseek_key="", prompt_dir=work_dir / "prompts")
 
     prompt_name = "product_why.md" if prompt_version != "B" else "product_why_v2.md"
-    prompt = load_prompt(prompt_name, config)
-    if not prompt:
-        if prompt_version == "B":
+    # load_prompt 在文件缺失时抛 FileNotFoundError（不返回假值），所以原来的
+    # `if not prompt` 回退分支永远走不到 —— 这里改用显式捕获，让 "v2 不存在 →
+    # 回退 A" 真正生效；两条都缺时抛消息明确的异常（点明文件名，而不是把
+    # FileNotFoundError 一路抛给上层打成"扩词失败"误导排查）。
+    try:
+        prompt = load_prompt(prompt_name, config)
+    except FileNotFoundError:
+        if prompt_version != "B":
+            raise RuntimeError(
+                f"缺少提示词文件: prompts/{prompt_name}"
+                f"（实际查找目录: {config.prompt_dir}）") from None
+        try:
             prompt = load_prompt("product_why.md", config)  # v2 不存在 → fallback A
-            prompt_version = "A"
-    if not prompt:
-        return []
+        except FileNotFoundError:
+            raise RuntimeError(
+                f"缺少提示词文件: prompts/{prompt_name}"
+                f"（以及回退用的 prompts/product_why.md）"
+                f"（实际查找目录: {config.prompt_dir}）") from None
+        prompt_version = "A"
 
     ctx = f"level: 1\ntask: analyze this product from multiple angles and find who needs it and why\n\nproduct: {product}"
 

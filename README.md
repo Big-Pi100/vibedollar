@@ -13,6 +13,8 @@ $env:DEEPSEEK_API_KEY = "sk-..."
 python -m vibelocal find "你的产品，一句话说清楚"
 ```
 
+> **必须用 `python -m vibelocal`。** 直接 `python vibelocal/cli.py` 会报 `ModuleNotFoundError: No module named 'vibelocal'` —— 本工具依赖仓库结构、没有打包成可安装的 wheel。
+
 **所有命令都要在仓库根目录执行**（就是有 `vibelocal/` 和 `pipeline/` 的这一层），不是 `cd vibelocal` 之后执行。
 
 ## 费用
