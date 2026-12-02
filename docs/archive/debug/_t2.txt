@@ -1,9 +1,0 @@
-[PASS] BOM 前缀 → 容错
-[PASS] ```json 代码块包裹 → 解析成功
-[PASS] 纯非法 JSON → 返回 error（计入重试）
-[PASS] story 被当字符串 → 按空行拆分段落
-[PASS] 前后杂散文本 → 解析成功
-[PASS] 尾逗号 → 容错
-[PASS] 截断 JSON → 恢复出已闭合段落
-
-7/7 tests passed

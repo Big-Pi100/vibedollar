@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: sendgrid
-derived_from_cases: 3
-derived_from:
-  - bootdev: "$900,000 MRR | ? | build: 2 months for first Go course; platform built from scratch"
-  - upvoty: "$100,000 MRR | ? | build: ?"
-  - browserless: "$335,000 MRR | ? | build: ?"
-

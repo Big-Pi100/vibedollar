@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: custom_web_development
-derived_from_cases: 2
-derived_from:
-  - live_tourney: "$40,000 MRR | an iOS/Android app that users must download to access their live scoring and leaderboards | build: 2 months"
-  - elevar: "$550,000 MRR | ? | build: Not disclosed"
-

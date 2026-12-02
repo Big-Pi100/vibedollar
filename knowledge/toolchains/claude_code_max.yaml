@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: claude_code_max
-derived_from_cases: 1
-derived_from:
-  - snag: "$30,000 MRR | iOS native + Supabase backend | build: 4-5 hours"
-

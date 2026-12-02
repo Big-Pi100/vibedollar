@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: custom_web_app
-derived_from_cases: 2
-derived_from:
-  - spyfu: "$600,000 MRR | ? | build: 4 months to launch first version, 2 years to current state"
-  - golf_genius_software: "$4,200,000 MRR | ? | build: 2 months (April to June 2022)"
-

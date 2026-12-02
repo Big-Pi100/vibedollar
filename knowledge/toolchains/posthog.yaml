@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: posthog
-derived_from_cases: 3
-derived_from:
-  - starter_story: "$90,000 MRR | for procrastination and kept me focused on a single project instead of jumping between ideas | build: 2-3 months for initial version"
-  - postforme: "$11,000 MRR | ? | build: Not disclosed"
-  - sober_tracker: "$1,000 MRR | ? | build: ?"
-

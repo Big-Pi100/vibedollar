@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: aws_s3
-derived_from_cases: 1
-derived_from:
-  - quickli: "$415,000 MRR | Tech stack | build: 2 weeks (MVP)"
-

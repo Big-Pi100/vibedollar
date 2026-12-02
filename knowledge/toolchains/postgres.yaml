@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: postgres
-derived_from_cases: 2
-derived_from:
-  - metabase: "$1,100,000 MRR | ? | build: 2 days"
-  - bootdev: "$900,000 MRR | ? | build: 2 months for first Go course; platform built from scratch"
-

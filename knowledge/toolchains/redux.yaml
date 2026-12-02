@@ -1,9 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: redux
-derived_from_cases: 4
-derived_from:
-  - building_a_second_brain_forte_labs: "$125,000 MRR | ? | build: 26 months (8 months closed alpha + 18 months public beta)"
-  - yellowdig: "$360,000 MRR | ? | build: 26 months (8-month alpha + 18-month public beta)"
-  - symmetry: "$135,000 MRR | ? | build: 26 months (8-month closed alpha + 18-month public beta, 300+ iterations)"
-  - bbcs: "$850,000 MRR | ? | build: 26 months (8-month closed alpha + 18-month public beta)"
-

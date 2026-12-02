@@ -1,8 +1,0 @@
-{
-  "name": "vibedollar-site-verify",
-  "private": true,
-  "description": "站点头less Chrome 验证工具（部署前后跑）—— 需要 ws",
-  "dependencies": {
-    "ws": "^8.18.0"
-  }
-}

@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: a_b_testing_infrastructure
-derived_from_cases: 1
-derived_from:
-  - fraction: "$850,000 MRR | Tech stack | build: ~180 days initial; iterated over ~2 years"
-

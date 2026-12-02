@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: g_suite
-derived_from_cases: 2
-derived_from:
-  - gummysearch: "$1,000 MRR | ? | build: 2 weeks for initial scripts, then productized over time"
-  - upvoty: "$100,000 MRR | ? | build: ?"
-

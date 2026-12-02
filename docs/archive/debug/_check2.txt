@@ -1,4 +1,0 @@
-suno -> {'status': 'invalid_story_json', 'last_ts': '2026-08-08T13:14:10Z'}
-replit -> {'status': 'invalid_story_json', 'last_ts': '2026-08-08T13:08:05Z'}
-clickfunnels -> {'status': 'story_grounding_fail', 'last_ts': '2026-08-08T13:01:12Z'}
-the_hustle -> {'status': 'story_grounding_fail', 'last_ts': '2026-08-08T04:02:21Z'}

@@ -1,4 +1,0 @@
-knowledge/cases/clickfunnels.yaml
-knowledge/cases/replit.yaml
-knowledge/cases/suno.yaml
-knowledge/cases/the_hustle.yaml

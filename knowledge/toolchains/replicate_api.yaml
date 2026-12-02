@@ -1,6 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: replicate_api
-derived_from_cases: 1
-derived_from:
-  - woopra: "$300,000 MRR | ? | build: 3 days for MVP"
-

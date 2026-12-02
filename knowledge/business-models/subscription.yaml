@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-pattern: subscription
-derived_from_cases: 3
-derived_from:
-  - letterly: "$250,000 MRR, Subscription"
-  - pep_ai: "$11,000 MRR, subscription"
-  - myfutureself: "$12,900 MRR, subscription"
-

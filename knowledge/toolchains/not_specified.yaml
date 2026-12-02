@@ -1,7 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: not_specified
-derived_from_cases: 2
-derived_from:
-  - happyfox: "$1,700,000 MRR | ? | build: 60 days"
-  - stan: "$2,300,000 MRR | ? | build: N/A"
-

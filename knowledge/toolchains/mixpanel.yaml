@@ -1,8 +1,0 @@
-# source: auto-extracted from knowledge/cases/
-tool: mixpanel
-derived_from_cases: 3
-derived_from:
-  - snag: "$30,000 MRR | iOS native + Supabase backend | build: 4-5 hours"
-  - payout: "$20,000 MRR | Expo (cross-platform) + Next.js + Vercel + GitHub | build: 14 days"
-  - max_28_apps: "$10,000 MRR | Flutter cross-platform + Firebase backend | build: Built over time while working full-time"
-
